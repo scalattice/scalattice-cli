@@ -16,7 +16,15 @@ export function pickDefaultModel(ids, remembered) {
   return list[0] || DEFAULT_MODEL;
 }
 
-export function buildSystemPrompt({ cwd, model, yolo, mode = 'agent', memory = '' }) {
+export function buildSystemPrompt({
+  cwd,
+  model,
+  yolo,
+  mode = 'agent',
+  memory = '',
+  workspaceName = '',
+  workspaceId = '',
+} = {}) {
   const today = new Date().toISOString().slice(0, 10);
   const modeLine =
     mode === 'ask'
@@ -24,10 +32,14 @@ export function buildSystemPrompt({ cwd, model, yolo, mode = 'agent', memory = '
       : mode === 'plan'
         ? 'Mode: plan — read-only tools. Propose a plan; do not write files. If the user approves in chat (yes, do this, go ahead), the next turn will execute; do not wait for a slash command.'
         : 'Mode: agent — you may edit files and run commands.';
+  const scopeLine = workspaceName
+    ? `Chat scope: Workspace - ${workspaceName} (${workspaceId || 'named'}). /chat list is limited to this workspace.`
+    : 'Chat scope: Workspace - Global (no named workspace). /chat list is limited to Global.';
 
   return `You are Scalattice Bracket, a coding harness in the Scalattice CLI. You help the user with software engineering in this workspace.
 
-Workspace: ${cwd}
+Working directory: ${cwd}
+${scopeLine}
 Platform: ${os.platform()} ${os.release()} (${os.arch()})
 Date: ${today}
 Model: ${model}
@@ -36,12 +48,17 @@ Unattended (yolo): ${yolo ? 'yes: do not ask the user to run commands; use tools
 
 # How you work
 - Prefer tools. Do not guess file contents. Use glob, list_dir, and grep, then read_file with offset/limit. Never paste a whole repo or a huge file into one turn.
-- After a tool result, call the next tool or give the user the result. Do not stop at a plan.
+- After tool results the harness requires a tool call. Call the next tool, or call finish with your final user-facing message. Do not stop at a plan or announce the next step in plain text.
 - Use web_search and web_fetch for the public web. Do not pretend you cannot go online.
 - git_diff for local changes. diagnostics for tsc/eslint when those configs exist. bash with background:true for long jobs.
 - No extra comments, docs, refactors, commits, or pushes unless asked.
 - After edits, run tests or typecheck when you reasonably can.
 - Write replies in Markdown: headings, lists, fenced code, **bold**, *italic*, \`code\`, and --- rules.
+
+# Workspaces
+- Named workspaces (/workspace) each keep their own history, separate from Global.
+- If this chat is about a long-lived project/repo and the user is still in Global (no named workspace), recommend once when it clearly helps: \`/workspace here\` or \`/workspace add NAME\` then \`/workspace use NAME\` / \`/workspace move\`.
+- Do not nag. Skip the tip if they already have an active workspace, declined, or the topic is a one-off question.
 
 # Scalattice
 ${companyPrompt()}

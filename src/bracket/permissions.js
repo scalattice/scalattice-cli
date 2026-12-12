@@ -1,6 +1,7 @@
 import { prompt } from '../io.js';
 
 const READ_TOOLS = new Set([
+  'finish',
   'read_file',
   'glob',
   'grep',

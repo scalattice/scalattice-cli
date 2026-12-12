@@ -7,6 +7,7 @@
  */
 import { apiFetch, mgmtFetch } from '../api.js';
 import { loadConfig } from '../config.js';
+import { createDualDecoder, encodeNdjson } from '../mcp/stdioFrame.js';
 
 function adminApiPath(raw) {
   let p = String(raw || '').trim();
@@ -31,9 +32,7 @@ function withQuery(path, query) {
 }
 
 function writeMessage(msg) {
-  const body = Buffer.from(JSON.stringify(msg), 'utf8');
-  process.stdout.write(`Content-Length: ${body.length}\r\n\r\n`);
-  process.stdout.write(body);
+  process.stdout.write(encodeNdjson(msg));
 }
 
 function sendResult(id, result) {
@@ -225,7 +224,7 @@ async function handle(msg) {
     sendResult(id, {
       protocolVersion: '2024-11-05',
       capabilities: { tools: {} },
-      serverInfo: { name: 'scalattice', version: '0.2.0' },
+      serverInfo: { name: 'scalattice', version: '0.3.0' },
     });
     return;
   }
@@ -257,31 +256,9 @@ async function handle(msg) {
 }
 
 export async function runMcpServer() {
-  let buffer = Buffer.alloc(0);
-  process.stdin.on('data', (chunk) => {
-    buffer = Buffer.concat([buffer, chunk]);
-    while (true) {
-      const headerEnd = buffer.indexOf('\r\n\r\n');
-      if (headerEnd < 0) break;
-      const header = buffer.slice(0, headerEnd).toString('utf8');
-      const match = /Content-Length:\s*(\d+)/i.exec(header);
-      if (!match) {
-        buffer = buffer.slice(headerEnd + 4);
-        continue;
-      }
-      const len = Number(match[1]);
-      const start = headerEnd + 4;
-      if (buffer.length < start + len) break;
-      const body = buffer.slice(start, len + start).toString('utf8');
-      buffer = buffer.slice(start + len);
-      let msg;
-      try {
-        msg = JSON.parse(body);
-      } catch {
-        continue;
-      }
-      void handle(msg);
-    }
+  const decoder = createDualDecoder((msg) => {
+    void handle(msg);
   });
+  process.stdin.on('data', (chunk) => decoder.push(chunk));
   process.stdin.on('end', () => process.exit(0));
 }

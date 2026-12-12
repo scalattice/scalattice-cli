@@ -19,6 +19,7 @@ concurrency:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   publish:
@@ -27,15 +28,19 @@ jobs:
       github.event_name == 'workflow_dispatch' && inputs.confirm == 'publish'
       || github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip ci]')
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.ref }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '24'
           registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Use npm that supports trusted publishing
+        run: npm install -g npm@11
 
       - name: Sync version from npm then bump
         run: |
@@ -72,10 +77,11 @@ jobs:
       - name: Smoke test
         run: node ./bin/scalattice.js --help >/dev/null
 
+      - name: Unit tests
+        run: node --test src
+
       - name: Publish
         run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Commit version bump
         if: github.ref_name == 'production'

@@ -46,6 +46,13 @@ export function defaultSettings(flags = {}, env = process.env) {
   const vet = vetOf(flags.vet ?? env.SCALATTICE_VET_REPLICAS, 1);
   const security = securityOf(flags.security || env.SCALATTICE_SECURITY, 'tier1');
 
+  const sandboxRaw = flags.sandbox || env.SCALATTICE_BRACKET_SANDBOX || 'off';
+  const sandbox =
+    String(sandboxRaw).trim().toLowerCase() === 'docker' ||
+    String(sandboxRaw).trim().toLowerCase() === 'container'
+      ? 'docker'
+      : 'off';
+
   const seed = {
     stream,
     thinking,
@@ -54,6 +61,7 @@ export function defaultSettings(flags = {}, env = process.env) {
     security,
     router: true,
     agentMode: 'agent',
+    sandbox,
     modelPinned: Boolean(flags.model) && String(flags.model).toLowerCase() !== 'auto',
     modePinned: false,
   };
@@ -79,6 +87,7 @@ export function defaultSettings(flags = {}, env = process.env) {
     patch.agentMode = 'agent';
     patch.modePinned = true;
   }
+  if (flags.sandbox != null || env.SCALATTICE_BRACKET_SANDBOX) patch.sandbox = sandbox;
   const modeFlag = String(flags.mode || '').trim().toLowerCase();
   if (modeFlag === 'auto') patch.modePinned = false;
   if (modeFlag === 'ask' || modeFlag === 'plan' || modeFlag === 'agent') {
@@ -137,13 +146,12 @@ export function routingHeaders(_settings) {
 export function settingsLine(settings) {
   const s = settings || {};
   const stream = s.stream !== false;
+  // model/mode live on the banner status line + footer — keep this to routing knobs only.
   if (s.providerId && s.providerId !== 'scalattice') {
     return [
       `provider ${s.providerId}`,
       `stream ${stream ? 'on' : 'off'}`,
       `think ${s.thinking === false ? 'off' : 'on'}`,
-      `model ${s.modelPinned ? 'pin' : 'auto'}`,
-      `mode ${s.modePinned ? s.agentMode || 'agent' : 'auto'}`,
     ].join(' · ');
   }
   return [
@@ -152,8 +160,6 @@ export function settingsLine(settings) {
     `region ${regionOf(s.region, 'auto')}`,
     `vet ${stream ? 1 : vetOf(s.vet, 1)}`,
     `security ${stream ? 'tier1' : securityOf(s.security, 'tier1')}`,
-    `model ${s.modelPinned ? 'pin' : 'auto'}`,
-    `mode ${s.modePinned ? s.agentMode || 'agent' : 'auto'}`,
   ].join(' · ');
 }
 
@@ -165,9 +171,21 @@ export function parseBoolArg(arg, current) {
   throw new Error('Use on or off');
 }
 
-/** Banner label: pinned id, or auto until a turn actually picks. */
+/** Banner/footer: always labeled so bare "auto" is never ambiguous. */
 export function formatModelLabel({ pinned, model, routed } = {}) {
-  if (pinned) return String(model || '').trim();
+  if (pinned) {
+    const id = String(model || '').trim();
+    return id ? `model: ${id}` : 'model: (none)';
+  }
   const pick = String(routed || '').trim();
-  return pick ? `auto → ${pick}` : 'auto';
+  return pick ? `model: auto → ${pick}` : 'model: auto';
+}
+
+/** Banner/footer agent mode — labeled like formatModelLabel. */
+export function formatModeLabel({ pinned, mode } = {}) {
+  if (pinned) {
+    const m = String(mode || 'agent').trim() || 'agent';
+    return `mode: ${m}`;
+  }
+  return 'mode: auto';
 }

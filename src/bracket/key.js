@@ -198,16 +198,16 @@ export function formatBracketKeyStatus(info, { showSecret = false, cloud = null,
   }
   if (info.source === 'none') {
     if (isScalatticeProvider(rec)) {
-      lines.push('Set one:  /provider key set slt_…     or  /provider key new  (mints CLI bracket)');
-      lines.push('Or: scalattice bracket provider key set slt_…   |   scalattice bracket provider key new');
+      lines.push('Set one:  /api key set slt_…     or  /api key new  (mints CLI bracket)');
+      lines.push('Or: scalattice bracket api key set slt_…   |   scalattice bracket api key new');
     } else {
-      lines.push('Set one:  /provider key set SECRET');
+      lines.push('Set one:  /api key set SECRET');
     }
   } else {
     lines.push(
       isScalatticeProvider(rec)
-        ? 'Manage:  /provider key set | new | roll | revoke'
-        : 'Manage:  /provider key set SECRET   (roll/new are Scalattice-only)'
+        ? 'Keys:  /api key set | new | roll | revoke'
+        : 'Keys:  /api key set SECRET   (roll/new are Scalattice-only)'
     );
     const note = envOverrideNote(info);
     if (note) lines.push(note);
@@ -263,7 +263,7 @@ export function formatRevokeResult(result) {
       'SCALATTICE_API_KEY is still set. Unset it, or the next launch will keep using that (now revoked) secret.'
     );
   } else {
-    lines.push('Next `scalattice bracket` will mint a new key. Or: scalattice bracket provider key new');
+    lines.push('Set a new key with: /api key set slt_…   or   scalattice bracket api key new');
   }
   return lines.join('\n');
 }
@@ -271,9 +271,7 @@ export function formatRevokeResult(result) {
 export function requireScalatticeKeyCommand() {
   const rec = getActiveProvider();
   if (!isScalatticeProvider(rec)) {
-    throw new Error(
-      `Provider "${rec.name}" is not Scalattice. Set its key with: /provider key set SECRET`
-    );
+    throw new Error(`Provider "${rec.name}" is not Scalattice. Set its key with: /api key set SECRET`);
   }
   return rec;
 }
@@ -390,8 +388,7 @@ export async function revokeBracketKey(cfg = loadConfig(), { sessionSecret = '' 
   };
 }
 
-const KEY_USAGE =
-  'Usage: scalattice bracket provider key [show|set|new|roll|revoke] [--show]';
+const KEY_USAGE = 'Usage: scalattice bracket key [show|set|new|roll|revoke] [--show]';
 
 export async function cmdBracketKey(rest = [], flags = {}) {
   const action = String(rest[0] || 'show').toLowerCase();
@@ -404,7 +401,7 @@ export async function cmdBracketKey(rest = [], flags = {}) {
   }
   if (action === 'set') {
     const secret = String(rest.slice(1).join(' ') || flags.key || '').trim();
-    if (!secret) throw new Error('Usage: scalattice bracket provider key set SECRET');
+    if (!secret) throw new Error('Usage: scalattice bracket key set SECRET');
     const rec = setActiveProviderKey(secret);
     print(formatSetResult(rec, secret));
     return;

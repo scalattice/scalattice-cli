@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { formatDurableMemory } from './durableMemory.js';
 
 const NAMES = ['AGENTS.md', 'CLAUDE.md', 'BRACKET.md', path.join('.scalattice', 'instructions.md')];
 const MAX_CHARS = 6000;
@@ -45,6 +46,12 @@ export function loadProjectMemory(cwd, { maxChars = MAX_CHARS } = {}) {
     const body = file.text.length > room ? `${file.text.slice(0, room)}\n…` : file.text;
     parts.push(`# ${file.rel}\n${body}`);
     used += body.length + file.rel.length + 8;
+  }
+  const durable = formatDurableMemory(root);
+  if (durable && used < maxChars) {
+    const room = Math.max(0, maxChars - used);
+    const body = durable.length > room ? `${durable.slice(0, room)}\n…` : durable;
+    parts.push(body);
   }
   return {
     files: found.map((f) => f.rel),

@@ -170,7 +170,18 @@ export async function whoamiText(cfg = loadConfig()) {
       lines.push('Inference: none (no env, no bracket.key)');
     }
   }
-  lines.push('Manage:  scalattice bracket provider key   (show / set / new / roll / revoke)');
+  return lines.join('\n');
+}
+
+/** Slim identity for inside Bracket — no Cloud/CLI session dump. */
+export function bracketWhoamiText({ version, keySource = '', lastFour = '', apiUrl = '' } = {}) {
+  const lines = [`CLI:  ${version || localVersion() || 'unknown'}`];
+  if (apiUrl) lines.push(`API:  ${apiUrl}`);
+  if (lastFour) {
+    lines.push(`Inference: ${keySource || 'key'} (…${lastFour})`);
+  } else {
+    lines.push('Inference: none — /api key set slt_…');
+  }
   return lines.join('\n');
 }
 

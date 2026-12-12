@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawnToolShell } from './sandbox.js';
 
 let seq = 1;
 
@@ -13,17 +13,12 @@ export function createBackgroundShells() {
   }
 
   return {
-    start(command, cwd, signal) {
+    start(command, cwd, signal, sandbox = 'off') {
       const id = `sh${seq}`;
       seq += 1;
       let stdout = '';
       let stderr = '';
-      const child = spawn(command, {
-        cwd,
-        shell: true,
-        env: process.env,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
+      const child = spawnToolShell(command, { cwd, signal, sandbox });
       const job = { id, command, done: false, code: null, stdout: '', stderr: '', child };
       const take = (buf, which) => {
         const s = buf.toString('utf8');

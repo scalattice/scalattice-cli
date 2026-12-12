@@ -68,9 +68,10 @@ test('add use and remove custom providers; switch back to scalattice', () => {
     assert.equal(getActiveProvider().id, 'openai');
     const listed = formatProviderList();
     assert.match(listed, /\* openai/);
+    assert.match(listed, /  id\s+name\s+key\s+model\s+url/);
     assert.match(listed, /cannot be removed/);
-    assert.match(listed, /\/provider key set/);
-    assert.doesNotMatch(listed, /\/key set/);
+    assert.match(listed, /\/api key set/);
+    assert.doesNotMatch(listed, /\/provider key set/);
     removeProvider('openai');
     assert.equal(getActiveProvider().id, SCALATTICE_PROVIDER_ID);
     assert.equal(loadProviderStore().providers.length, 1);

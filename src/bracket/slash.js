@@ -1,19 +1,27 @@
+import { tableHeader } from './theme.js';
+
 const ALIAS = {
   streaming: 'stream',
   thinking: 'think',
   models: 'model',
   setting: 'settings',
-  providers: 'provider',
+  provider: 'api',
+  providers: 'api',
+  key: 'api',
+  keys: 'api',
   quit: 'exit',
-  history: 'chats',
-  conversations: 'chats',
-  convos: 'chats',
+  chats: 'chat',
+  history: 'chat',
+  conversations: 'chat',
+  convos: 'chat',
+  ws: 'workspace',
+  workspaces: 'workspace',
   resume: 'chat',
   open: 'chat',
   newchat: 'new',
   renamechat: 'rename',
-  delete: 'forget',
-  rm: 'forget',
+  forget: 'delete',
+  rm: 'delete',
   auto: 'mode',
   plan: 'mode',
   ask: 'mode',
@@ -34,52 +42,82 @@ export const SLASH = {
     summary: 'Leave Bracket',
     detail: 'Saves this session, restores the terminal, and leaves the CLI. /quit does the same.',
   },
-  clear: {
-    usage: '/clear',
-    summary: 'Start a new chat; keep the previous one on disk',
-    detail:
-      'Saves the current chat if it has messages, then opens a blank one.\n' +
-      'Same as /new. Files in the workspace are not touched. /chats lists saved chats.',
-  },
-  new: {
-    usage: '/new',
-    summary: 'Start a new chat',
-    detail: 'Saves the current chat and opens a blank one. /chats to switch back.',
-  },
-  chats: {
-    usage: '/chats [all]',
-    summary: 'List saved chats',
-    detail:
-      'Shows recent chats for this workspace, newest first.\n' +
-      'On a wide terminal they sit in a full-height panel on the right.\n' +
-      'Wheel over the panel to scroll. Click a row to switch.\n' +
-      '/chats all includes other directories.\n' +
-      'Switch with /chat 2 or /chat <id>. Stored under the local data dir.',
-  },
   chat: {
-    usage: '/chat [n|id|title]',
-    summary: 'Switch to a saved chat',
+    usage: '/chat [list|new|n|id|rename|move|rm]',
+    summary: 'List, open, or manage a chat in this scope',
     detail:
-      'No argument lists chats.\n' +
-      '/chat 2 opens the second row from /chats.\n' +
-      'You can also pass an id prefix or part of the title.',
+      'Scope: Global = no workspace; inside a workspace = that workspace only.\n' +
+      'The right-hand explorer matches this list.\n' +
+      '/chat list                 show this scope (same as bare /chat)\n' +
+      '/chat new                  start a blank chat here\n' +
+      '/chat 2                    open row 2 from the list\n' +
+      '/chat <id|title>           open by id prefix or title fragment\n' +
+      '/chat rename [n|id] TITLE  rename the current or a listed chat\n' +
+      '/chat move [n|id] DEST     move to a workspace name, or global\n' +
+      '/chat rm [n|id|title]      delete one chat (omit = current)\n' +
+      '/chat rm all               clear every chat in this scope\n' +
+      'Also: /rename, /delete, /new.',
+  },
+  workspace: {
+    usage: '/workspace [list|use|exit|add|rm|here|move]',
+    summary: 'Named workspaces with their own history',
+    detail:
+      'Global has no named workspace. Entering a workspace hides Global history\n' +
+      'and shows only that workspace. Tools run in the workspace root path.\n' +
+      '/workspace                 show Workspace - / Workspace Directory -\n' +
+      '/workspace list            list workspaces\n' +
+      '/workspace use NAME        enter a workspace\n' +
+      '/workspace exit            leave workspace → Global\n' +
+      '/workspace add NAME [PATH] create a workspace (PATH defaults to cwd)\n' +
+      '/workspace here            add+use a workspace for the current directory\n' +
+      '/workspace move            move the current chat into the active workspace\n' +
+      '/workspace move global     move the current chat back to Global\n' +
+      '/workspace rm [NAME]       remove a workspace and its history (omit NAME = active)\n' +
+      'The model may recommend a workspace when a project deserves its own shelf.',
   },
   rename: {
-    usage: '/rename [title]',
-    summary: 'Rename the current chat',
-    detail: 'Bare /rename shows the current title. Pass a name to set it.',
+    usage: '/rename [n|id] [title]',
+    summary: 'Rename the current chat (or one in this scope)',
+    detail:
+      'Bare /rename shows the current title.\n' +
+      '/rename My title            rename the current chat\n' +
+      '/rename 2 My title          rename list row 2\n' +
+      'Same as /chat rename.',
   },
-  forget: {
-    usage: '/forget [n|id]',
-    summary: 'Delete a saved chat',
+  delete: {
+    usage: '/delete [n|id|all]',
+    summary: 'Delete a chat in this workspace scope',
     detail:
       'No argument deletes the current chat and opens a blank one.\n' +
-      'Pass a list number or id to delete that chat instead.',
+      'Pass a list number, id, or title fragment to delete that one.\n' +
+      '/delete all clears this scope.\n' +
+      'Same as /chat rm. /forget still works as an alias.',
   },
   compact: {
     usage: '/compact',
     summary: 'Shrink earlier turns to free context',
     detail: 'Keeps recent messages and a short summary of the rest.',
+  },
+  'terminal-setup': {
+    usage: '/terminal-setup',
+    summary: 'Map Shift+Enter to newline (Cursor / VS Code)',
+    detail:
+      'Enter sends your message. Shift+Enter and Ctrl+J insert a newline.\n' +
+      'In Cursor or VS Code, Shift+Enter often needs a one-time keybinding.\n' +
+      '/terminal-setup writes that binding (same idea as Claude Code).\n' +
+      'Reload the window afterward. Ctrl+J works in every terminal with no setup.',
+  },
+  voice: {
+    usage: '/voice [hold|tap|off]',
+    summary: 'Dictate prompts with the microphone',
+    detail:
+      'Claude Code / Codex style dictation.\n' +
+      '/voice or /voice hold: hold Space to record, release to insert text.\n' +
+      '/voice tap: tap Space to start, tap again to insert and send (≥3 words).\n' +
+      '/voice off: disable.\n' +
+      'Needs sox/ffmpeg/arecord locally. Transcription uses OpenAI-compatible\n' +
+      '/v1/audio/transcriptions when your endpoint provides it, else local whisper.\n' +
+      'Also: Ctrl+V / Alt+V pastes a clipboard screenshot; drag-drop attaches image paths.',
   },
   model: {
     usage: '/model [id|auto]',
@@ -107,25 +145,27 @@ export const SLASH = {
   },
   whoami: {
     usage: '/whoami',
-    summary: 'CLI version, cloud, session, inference key',
-    detail: 'Prints the same snapshot as scalattice whoami.',
-  },
-  provider: {
-    usage: '/provider [list|add|use|rm|key]',
-    summary: 'Inference providers and their keys',
+    summary: 'CLI version and inference key in use',
     detail:
-      'Bare /provider lists records. Scalattice is builtin and cannot be removed.\n' +
-      '/provider use NAME              switch provider (and its model)\n' +
-      '/provider add NAME URL          add an OpenAI-compatible endpoint\n' +
-      '/provider rm NAME               delete a custom provider (not Scalattice)\n' +
-      '/provider url URL               change the URL of the active custom provider\n' +
-      '/provider key                   show the active provider key (never the full secret here)\n' +
-      '/provider key set SECRET        write a key by hand\n' +
-      '/provider key new               mint a Scalattice key named "CLI bracket"\n' +
-      '/provider key roll              rotate, or mint if the Cloud key was revoked\n' +
-      '/provider key revoke            revoke Cloud key and delete the local secret\n' +
-      'Scalattice keys live in ~/.config/scalattice/bracket.key (mode 0600).\n' +
-      'Same as: scalattice bracket provider …',
+      'Shows CLI version, API URL, and the inference key source (env / bracket.key).\n' +
+      'Does not dump Cloud login/session — that is scalattice whoami outside Bracket.\n' +
+      'Keys: /api key',
+  },
+  api: {
+    usage: '/api [list|add|use|rm|key …]',
+    summary: 'Inference endpoints and API keys',
+    detail:
+      'Bare /api lists endpoints. Scalattice is builtin and cannot be removed.\n' +
+      '/api use NAME                 switch endpoint (and its model)\n' +
+      '/api add NAME URL             add an OpenAI-compatible endpoint\n' +
+      '/api rm NAME                  delete a custom endpoint (not Scalattice)\n' +
+      '/api url URL                  change the URL of the active custom endpoint\n' +
+      '/api key                      show key source + last four (never the full secret)\n' +
+      '/api key set SECRET           save a key for the active endpoint\n' +
+      '/api key new                  mint a Scalattice key (needs CLI login)\n' +
+      '/api key roll | revoke        rotate or revoke the Cloud key\n' +
+      'Stored at ~/.config/scalattice/bracket.key (mode 0600).\n' +
+      '/provider and /key still work as aliases. Same as: scalattice bracket api …',
   },
   settings: {
     usage: '/settings',
@@ -217,11 +257,18 @@ export const SLASH = {
   },
   mcp: {
     usage: '/mcp',
-    summary: 'MCP servers Bracket can call (client)',
+    summary: 'MCP servers Bracket can call',
     detail:
-      'This is a client: Bracket talks to other MCP servers from ~/.config/scalattice/mcp.json\n' +
-      'or .scalattice/mcp.json (Claude mcpServers shape).\n' +
-      '`scalattice mcp` is the opposite — it exposes Scalattice credits/fleet as a server.',
+      'Bracket loads MCP servers from ~/.config/scalattice/mcp.json or .scalattice/mcp.json\n' +
+      '(stdio command or remote url) and can call their tools during a turn.',
+  },
+  agents: {
+    usage: '/agents',
+    summary: 'List agents for this conversation',
+    detail:
+      'Shows spawn_agent workers and shared findings for this chat.\n' +
+      'A chat can spawn agents to do work for it; an agent can also keep running on its own task.\n' +
+      'Builtin roles: orchestrator, coder, researcher, reviewer. Add .scalattice/agents/*.json for custom roles.',
   },
   skills: {
     usage: '/skills',
@@ -261,6 +308,7 @@ function currentValue(name, settings = {}) {
       return s.router === false ? 'off' : 'on';
     case 'mode':
       return s.modePinned ? s.agentMode || 'agent' : 'auto';
+    case 'api':
     case 'provider':
       return s.provider || s.providerId || 'scalattice';
     default:
@@ -270,12 +318,73 @@ function currentValue(name, settings = {}) {
 
 export function slashIndex() {
   const names = Object.keys(SLASH);
-  const width = Math.max(...names.map((n) => SLASH[n].usage.length));
+  const rows = names.map((n) => [SLASH[n].usage, SLASH[n].summary]);
+  const width = Math.max('command'.length, ...rows.map((r) => r[0].length));
   return [
     'Slash commands. /help <name> explains one.',
     '',
-    ...names.map((n) => `${SLASH[n].usage.padEnd(width + 2)}${SLASH[n].summary}`),
+    ...tableHeader(`${'command'.padEnd(width)}  description`),
+    ...rows.map(([usage, summary]) => `${usage.padEnd(width)}  ${summary}`),
   ].join('\n');
+}
+
+/** True when a help line is an option/form row (value or /cmd … description). */
+export function isHelpOptionLine(line) {
+  const s = String(line || '');
+  if (!s.trim() || /^\s/.test(s)) return false;
+  // "/chat rename …  description" (2+ spaces)
+  if (/^\/\S.*\s{2,}\S/.test(s)) return true;
+  // "auto  description" / "tier2.5  …" (lowercase/value token, 2+ spaces)
+  if (/^[a-z0-9][\w.|<>\-]*\s{2,}\S/.test(s)) return true;
+  // "/voice hold: …" or "auto: …" — not prose like "Also: …"
+  if (/^\/\S[^:]{0,80}:\s+\S/.test(s)) return true;
+  if (/^[a-z0-9][\w.|<>\-]*:\s+\S/.test(s)) return true;
+  return false;
+}
+
+export function splitHelpOptionLine(line) {
+  const s = String(line || '').trim();
+  const spaced = /^(.+?)\s{2,}(.+)$/.exec(s);
+  if (spaced) return [spaced[1].trim(), spaced[2].trim()];
+  const colon = /^(?:\/\S[^:]{0,80}|[a-z0-9][\w.|<>\-]*)\s*:\s+(.+)$/.exec(s);
+  if (colon) {
+    const left = s.slice(0, s.indexOf(':')).trim();
+    return [left, colon[1].trim()];
+  }
+  return [s, ''];
+}
+
+export function formatHelpOptionsTable(rows) {
+  const list = (rows || []).map((r) => [String(r[0] || ''), String(r[1] || '')]);
+  if (!list.length) return [];
+  const optW = Math.max('option'.length, ...list.map((r) => r[0].length));
+  return [
+    ...tableHeader(`${'option'.padEnd(optW)}  description`),
+    ...list.map(([opt, desc]) => `${opt.padEnd(optW)}  ${desc}`),
+  ];
+}
+
+/** Turn free-form detail into prose + option tables (consecutive option lines). */
+export function formatHelpDetail(detail) {
+  const raw = String(detail || '').split('\n');
+  const out = [];
+  let i = 0;
+  while (i < raw.length) {
+    if (!isHelpOptionLine(raw[i])) {
+      out.push(raw[i]);
+      i += 1;
+      continue;
+    }
+    const rows = [];
+    while (i < raw.length && isHelpOptionLine(raw[i])) {
+      rows.push(splitHelpOptionLine(raw[i]));
+      i += 1;
+    }
+    if (out.length && out[out.length - 1] !== '') out.push('');
+    out.push(...formatHelpOptionsTable(rows));
+    if (i < raw.length && raw[i] !== '') out.push('');
+  }
+  return out;
 }
 
 export function slashHelp(name, settings = {}) {
@@ -291,7 +400,7 @@ export function slashHelp(name, settings = {}) {
   const cur = currentValue(key, settings);
   const lines = [d.usage, ''];
   if (cur) lines.push(`Now: ${cur}`, '');
-  lines.push(d.detail);
+  lines.push(...formatHelpDetail(d.detail));
   return lines.join('\n');
 }
 
@@ -324,11 +433,12 @@ export function settingsBlock(settings = {}) {
     ],
     ['Mode', s.modePinned ? s.agentMode || 'agent' : 'auto', 'auto: advisor picks. ask / plan / agent pin. /mode auto to unpin.'],
   ];
-  const titleW = Math.max(...rows.map((r) => r[0].length));
-  const valueW = Math.max(...rows.map((r) => String(r[1]).length));
+  const titleW = Math.max('setting'.length, ...rows.map((r) => r[0].length));
+  const valueW = Math.max('value'.length, ...rows.map((r) => String(r[1]).length));
   return [
     'Inference settings',
     '',
+    ...tableHeader(`${'setting'.padEnd(titleW)}  ${'value'.padEnd(valueW)}  description`),
     ...rows.map(
       ([title, value, blurb]) =>
         `${title.padEnd(titleW)}  ${String(value).padEnd(valueW)}  ${blurb}`
@@ -356,60 +466,214 @@ function commonPrefix(items) {
   return prefix;
 }
 
+/** Shortcuts kept out of /help but still typed and completed. */
+const HIDDEN_COMMANDS = ['new', 'clear'];
+
 function commandNames() {
-  return [...new Set([...Object.keys(SLASH), ...Object.keys(ALIAS)])].sort();
+  return [...new Set([...Object.keys(SLASH), ...Object.keys(ALIAS), ...HIDDEN_COMMANDS])].sort();
 }
 
-function argCandidates(cmd, ctx, after = '') {
+/** Args already committed (not the partial token being typed). */
+function filledArgs(after = '') {
+  const raw = String(after || '');
+  const tokens = raw.trim().split(/\s+/).filter(Boolean);
+  return /\s$/.test(raw) ? tokens : tokens.slice(0, -1);
+}
+
+function chatRefCandidates(ctx) {
+  return (ctx.chats || []).flatMap((row, i) =>
+    [String(i + 1), row.id, String(row.id || '').slice(0, 8)].filter(Boolean)
+  );
+}
+
+function joinHint(items, fallback = '') {
+  const list = (items || []).map(String).filter(Boolean);
+  if (!list.length) return fallback;
+  return list.slice(0, 10).join('  ');
+}
+
+/**
+ * Positional candidates + a human hint for the next argument.
+ * `hint` stays set even when the next arg is free text (NAME, URL, SECRET…).
+ */
+function argGuide(cmd, ctx, after = '', opts = {}) {
+  const filled = filledArgs(after);
+  const n = filled.length;
+  const providers = (ctx.providers || []).map(String);
+  const none = { candidates: [], hint: '' };
+
   switch (cmd) {
     case 'help':
-      return Object.keys(SLASH);
+      return n >= 1
+        ? none
+        : { candidates: Object.keys(SLASH), hint: 'command  (e.g. stream, api, mode)' };
     case 'stream':
     case 'think':
     case 'yolo':
     case 'router':
-      return ['on', 'off'];
+      return n >= 1 ? none : { candidates: ['on', 'off'], hint: 'on  off' };
     case 'region':
-      return ['auto', 'us', 'eu', 'ap'];
+      return n >= 1 ? none : { candidates: ['auto', 'us', 'eu', 'ap'], hint: 'auto  us  eu  ap' };
     case 'vet':
-      return ['1', '2', '3'];
+      return n >= 1 ? none : { candidates: ['1', '2', '3'], hint: '1  2  3' };
     case 'security':
-      return ['tier1', 'tier2.5'];
-    case 'chats':
-      return ['all'];
-    case 'provider': {
-      const tokens = String(after).trim().split(/\s+/).filter(Boolean);
-      const typed = /\s$/.test(after) ? tokens : tokens.slice(0, -1);
-      if (typed[0] === 'key' || typed[0] === 'keys') {
-        return ['show', 'set', 'new', 'roll', 'revoke'];
+      return n >= 1 ? none : { candidates: ['tier1', 'tier2.5'], hint: 'tier1  tier2.5' };
+    case 'voice':
+      return n >= 1 ? none : { candidates: ['hold', 'tap', 'off'], hint: 'hold  tap  off' };
+    case 'chat': {
+      const head = String(filled[0] || '').toLowerCase();
+      const refs = chatRefCandidates(ctx);
+      const names = (ctx.workspaces || []).map(String);
+      if (n === 0) {
+        return {
+          candidates: ['list', 'new', 'rename', 'move', 'rm', ...refs],
+          hint: joinHint(['list', 'new', 'rename', 'move', 'rm', ...refs], 'list  new  n  rename  move  rm'),
+        };
       }
-      return [
-        'list',
-        'add',
-        'use',
-        'rm',
-        'remove',
-        'url',
-        'key',
-        ...(ctx.providers || []).map(String),
-      ];
+      if (head === 'list' || head === 'ls' || head === 'new' || head === 'clear') return none;
+      if (head === 'rm' || head === 'remove' || head === 'delete') {
+        return n >= 2
+          ? none
+          : { candidates: ['all', ...refs], hint: joinHint(['all', ...refs], 'n  id  all') };
+      }
+      if (head === 'rename') {
+        if (n === 1) return { candidates: refs, hint: joinHint(refs, 'n  id  or TITLE') };
+        return { candidates: [], hint: 'TITLE' };
+      }
+      if (head === 'move') {
+        if (n === 1) {
+          return {
+            candidates: [...refs, 'global', ...names],
+            hint: joinHint([...refs, 'global', ...names], 'n  id  or DEST'),
+          };
+        }
+        return n >= 3
+          ? none
+          : { candidates: ['global', ...names], hint: joinHint(['global', ...names], 'DEST') };
+      }
+      return none;
+    }
+    case 'workspace': {
+      const head = String(filled[0] || '').toLowerCase();
+      const names = (ctx.workspaces || []).map(String);
+      if (n === 0) {
+        return {
+          candidates: ['list', 'use', 'exit', 'add', 'rm', 'here', 'move', 'status', ...names],
+          hint: 'list  use  exit  add  rm  here  move  (or workspace name)',
+        };
+      }
+      if (head === 'use' || head === 'rm' || head === 'remove') {
+        return n >= 2
+          ? none
+          : {
+              candidates: names,
+              hint: names.length
+                ? joinHint(names, head === 'use' ? 'NAME' : 'NAME  (or Enter = active)')
+                : head === 'use'
+                  ? 'NAME'
+                  : 'NAME  (or Enter = active)',
+            };
+      }
+      if (head === 'add') {
+        if (n === 1) return { candidates: [], hint: 'NAME  [PATH]' };
+        if (n === 2) return { candidates: [], hint: 'PATH  (optional, default cwd)' };
+        return none;
+      }
+      if (head === 'move') {
+        return n >= 2 ? none : { candidates: ['global', ...names], hint: 'global  or  workspace NAME' };
+      }
+      return none;
     }
     case 'mode':
-      return ['auto', 'ask', 'plan', 'agent'];
-    case 'model':
-      return ['auto', ...(ctx.models || []).map(String)];
-    case 'chat':
-    case 'forget':
-      return (ctx.chats || []).flatMap((row, i) =>
-        [String(i + 1), row.id, String(row.id || '').slice(0, 8)].filter(Boolean)
-      );
+      return n >= 1
+        ? none
+        : { candidates: ['auto', 'ask', 'plan', 'agent'], hint: 'auto  ask  plan  agent' };
+    case 'model': {
+      if (n >= 1) return none;
+      const models = ['auto', ...(ctx.models || []).map(String)];
+      return { candidates: models, hint: joinHint(models, 'id  or  auto') };
+    }
+    case 'delete':
+    case 'forget': {
+      if (n >= 1) return none;
+      const refs = chatRefCandidates(ctx);
+      return {
+        candidates: ['all', ...refs],
+        hint: refs.length ? joinHint(['all', ...refs], 'n  id  title  all') : 'n  id  title  all',
+      };
+    }
+    case 'rename': {
+      const refs = chatRefCandidates(ctx);
+      if (n === 0) return { candidates: refs, hint: joinHint(refs, 'n  id  or TITLE') };
+      return { candidates: [], hint: 'TITLE' };
+    }
+    case 'api':
+    case 'provider':
+    case 'key': {
+      const raw = String(opts.raw || '').toLowerCase();
+      if (raw === 'key' || raw === 'keys') {
+        if (n === 0) {
+          return {
+            candidates: ['show', 'set', 'new', 'roll', 'revoke'],
+            hint: 'show  set  new  roll  revoke',
+          };
+        }
+        if (String(filled[0] || '').toLowerCase() === 'set' && n === 1) {
+          return { candidates: [], hint: 'SECRET  (slt_… or provider token)' };
+        }
+        return none;
+      }
+      const head = String(filled[0] || '').toLowerCase();
+      if (n === 0) {
+        return {
+          candidates: ['list', 'add', 'use', 'rm', 'url', 'key', ...providers],
+          hint: 'list  add  use  rm  url  key  (or endpoint id)',
+        };
+      }
+      if (head === 'key' || head === 'keys') {
+        if (n === 1) {
+          return {
+            candidates: ['show', 'set', 'new', 'roll', 'revoke'],
+            hint: 'show  set  new  roll  revoke',
+          };
+        }
+        if (String(filled[1] || '').toLowerCase() === 'set' && n === 2) {
+          return { candidates: [], hint: 'SECRET  (slt_… or provider token)' };
+        }
+        return none;
+      }
+      if (head === 'use' || head === 'switch') {
+        if (n >= 2) return none;
+        return {
+          candidates: providers,
+          hint: providers.length ? joinHint(providers, 'ENDPOINT') : 'ENDPOINT  (/api to list)',
+        };
+      }
+      if (head === 'rm' || head === 'remove' || head === 'delete') {
+        if (n >= 2) return none;
+        return {
+          candidates: providers,
+          hint: providers.length ? joinHint(providers, 'ENDPOINT') : 'ENDPOINT',
+        };
+      }
+      if (head === 'add') {
+        if (n === 1) return { candidates: [], hint: 'NAME  then URL  (e.g. openai https://api.openai.com/v1)' };
+        if (n === 2) return { candidates: [], hint: 'URL  (https://…/v1)' };
+        return none;
+      }
+      if (head === 'url') {
+        if (n === 1) return { candidates: [], hint: 'URL  (https://…/v1)' };
+        return none;
+      }
+      return none;
+    }
     default:
-      return [];
+      return none;
   }
 }
 
-function emptyComplete(line) {
-  return { completed: line, matches: [], hint: '' };
+function emptyComplete(line, hint = '') {
+  return { completed: line, matches: [], hint };
 }
 
 export function completeSlash(input, ctx = {}) {
@@ -435,31 +699,39 @@ export function completeSlash(input, ctx = {}) {
     };
   }
 
-  const cmd = canonSlash(line.slice(1, space));
+  const rawCmd = line.slice(1, space);
+  const cmd = canonSlash(rawCmd);
   const after = line.slice(space + 1);
   const last = /\s$/.test(line) ? '' : line.slice(line.search(/\S+$/));
   const head = line.slice(0, line.length - last.length);
-  const hits = argCandidates(cmd, ctx, after).filter((c) =>
+  const guide = argGuide(cmd, ctx, after, { raw: rawCmd });
+  const hits = (guide.candidates || []).filter((c) =>
     String(c).toLowerCase().startsWith(String(last).toLowerCase())
   );
   const uniq = [...new Set(hits)];
-  if (!uniq.length) return emptyComplete(line);
+  if (!uniq.length) {
+    // Free-text next arg (NAME, URL, SECRET…) — keep an instructional hint.
+    return emptyComplete(line, guide.hint || '');
+  }
   if (!last && uniq.length > 1) {
     return {
       completed: line,
       matches: uniq.map((token) => `${head}${token}${String(token).endsWith('/') ? '' : ' '}`),
-      hint: uniq.slice(0, 10).join('  '),
+      hint: guide.hint || joinHint(uniq),
     };
   }
   if (uniq.length === 1) {
     const token = uniq[0];
     const done = `${head}${token}${String(token).endsWith('/') ? '' : ' '}`;
-    return { completed: done, matches: [done], hint: '' };
+    // Peek the guide after accepting this token so the hint teaches the next step.
+    const nextAfter = `${filledArgs(after).concat(token).join(' ')} `;
+    const next = argGuide(cmd, ctx, nextAfter, { raw: rawCmd });
+    return { completed: done, matches: [done], hint: next.hint || guide.hint || '' };
   }
   const common = commonPrefix(uniq);
   return {
     completed: common.length > last.length ? `${head}${common}` : line,
     matches: uniq.map((token) => `${head}${token}`),
-    hint: uniq.slice(0, 10).join('  '),
+    hint: guide.hint || joinHint(uniq),
   };
 }

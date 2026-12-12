@@ -155,8 +155,15 @@ test('parse function/parameters JSON dumps without dropping later calls', () => 
 });
 
 test('default settings stream and think with body.scalattice routing', async () => {
-  const { defaultSettings, formatModelLabel, routingHeaders, routingScalattice, patchSettings, settingsLine } =
-    await import('./settings.js');
+  const {
+    defaultSettings,
+    formatModelLabel,
+    formatModeLabel,
+    routingHeaders,
+    routingScalattice,
+    patchSettings,
+    settingsLine,
+  } = await import('./settings.js');
   const empty = {};
   const s = defaultSettings({}, empty);
   assert.equal(s.stream, true);
@@ -171,14 +178,17 @@ test('default settings stream and think with body.scalattice routing', async () 
   assert.equal(s.agentMode, 'agent');
   assert.match(settingsLine(s), /stream on · think on · region auto · vet 1 · security tier1/);
   assert.equal(s.modePinned, false);
-  assert.match(settingsLine(s), /model auto · mode auto/);
-  assert.equal(formatModelLabel({ pinned: false, model: 'qwen-3-coder-30b-a3b' }), 'auto');
-  assert.equal(formatModelLabel({ pinned: false, routed: 'qwen-3-8b' }), 'auto → qwen-3-8b');
-  assert.equal(formatModelLabel({ pinned: true, model: 'qwen-3-32b' }), 'qwen-3-32b');
+  assert.doesNotMatch(settingsLine(s), /\bmodel:/);
+  assert.doesNotMatch(settingsLine(s), /\bmode:/);
+  assert.equal(formatModelLabel({ pinned: false, model: 'qwen-3-coder-30b-a3b' }), 'model: auto');
+  assert.equal(formatModelLabel({ pinned: false, routed: 'qwen-3-8b' }), 'model: auto → qwen-3-8b');
+  assert.equal(formatModelLabel({ pinned: true, model: 'qwen-3-32b' }), 'model: qwen-3-32b');
+  assert.equal(formatModeLabel({ pinned: false }), 'mode: auto');
   const pinnedPlan = defaultSettings({ mode: 'plan' }, empty);
   assert.equal(pinnedPlan.modePinned, true);
   assert.equal(pinnedPlan.agentMode, 'plan');
-  assert.match(settingsLine(pinnedPlan), /mode plan/);
+  assert.equal(formatModeLabel({ pinned: true, mode: 'plan' }), 'mode: plan');
+  assert.doesNotMatch(settingsLine(pinnedPlan), /mode plan/);
 
   const vet2 = defaultSettings({ vet: 2 }, empty);
   assert.equal(vet2.stream, false);
@@ -206,9 +216,19 @@ test('slash help explains one command and settings are labeled', async () => {
   assert.match(slashHelp('ask'), /\/mode/);
   assert.match(index, /\/router/);
   assert.match(index, /\/mcp/);
-  assert.match(slashHelp('mcp'), /scalattice mcp/);
+  assert.match(slashHelp('mcp'), /mcp\.json/);
+  assert.doesNotMatch(slashHelp('mcp'), /scalattice mcp/);
   assert.match(slashHelp('router', { router: true }), /Now: on/);
+  assert.match(index, /^\/api /m);
   assert.doesNotMatch(index, /^\/key /m);
+  assert.doesNotMatch(index, /^\/provider /m);
+  assert.doesNotMatch(index, /^\/forget /m);
+  assert.doesNotMatch(index, /^\/new /m);
+  assert.doesNotMatch(index, /^\/clear /m);
+  assert.match(index, /^\/delete /m);
+  assert.match(index, /^\/chat /m);
+  assert.doesNotMatch(index, /^\/chats /m);
+  assert.match(index, /^\/workspace /m);
   assert.match(slashHelp('tools'), /Ask in the chat/);
   assert.doesNotMatch(index, /\/bash/);
   assert.doesNotMatch(index, /\/search/);
@@ -221,7 +241,13 @@ test('slash help explains one command and settings are labeled', async () => {
 
   const region = slashHelp('region', { region: 'eu' });
   assert.match(region, /Now: eu/);
-  assert.match(region, /auto\|us\|eu\|ap/);
+  assert.match(region, /option\s+description/);
+  assert.match(region, /^auto\s+any region/m);
+  assert.match(region, /us\s+United States/);
+
+  const chatHelp = slashHelp('chat');
+  assert.match(chatHelp, /option\s+description/);
+  assert.match(chatHelp, /\/chat rename \[n\|id\] TITLE\s+rename/);
 
   const unknown = slashHelp('nope');
   assert.match(unknown, /No help for \/nope/);
@@ -247,7 +273,7 @@ test('slash help explains one command and settings are labeled', async () => {
 });
 
 test('tab completes slash commands and arguments', async () => {
-  const { completeSlash, slashHelp } = await import('./slash.js');
+  const { completeSlash, slashHelp, canonSlash } = await import('./slash.js');
   const cmd = completeSlash('/se');
   assert.ok(cmd.matches.some((m) => m.startsWith('/settings')));
   assert.ok(cmd.matches.some((m) => m.startsWith('/security')));
@@ -275,16 +301,58 @@ test('tab completes slash commands and arguments', async () => {
   const models = completeSlash('/model q', { models: ['qwen-3-8b', 'qwen-3-32b'] });
   assert.ok(models.matches.some((m) => m.includes('qwen-3-8b')));
   const providerCmds = completeSlash('/provider ');
-  assert.ok(providerCmds.matches.some((m) => m.includes('key')));
-  const key = completeSlash('/provider key ');
+  assert.ok(providerCmds.matches.some((m) => m.includes('add')));
+  const apiCmds = completeSlash('/api ');
+  assert.ok(apiCmds.matches.some((m) => m.includes('key')));
+  assert.ok(apiCmds.matches.some((m) => m.includes('add')));
+  const key = completeSlash('/key ');
   assert.ok(key.matches.some((m) => m.includes('roll')));
   assert.ok(key.matches.some((m) => m.includes('revoke')));
   assert.ok(key.matches.some((m) => m.includes('set')));
   assert.ok(key.matches.some((m) => m.includes('new')));
+  const apiKey = completeSlash('/api key ');
+  assert.ok(apiKey.matches.some((m) => m.includes('set')));
+  assert.ok(!apiKey.matches.some((m) => m.includes('add')));
+  const apiUse = completeSlash('/api use ', { providers: ['scalattice', 'openai'] });
+  assert.deepEqual(
+    apiUse.matches.map((m) => m.trim()).sort(),
+    ['/api use openai', '/api use scalattice']
+  );
+  assert.ok(!apiUse.matches.some((m) => /\blist\b/.test(m)));
+  const apiUseDone = completeSlash('/api use scalattice ', { providers: ['scalattice'] });
+  assert.deepEqual(apiUseDone.matches, []);
+  const streamDone = completeSlash('/stream on ');
+  assert.deepEqual(streamDone.matches, []);
+  const apiAdd = completeSlash('/api add ');
+  assert.deepEqual(apiAdd.matches, []);
+  assert.match(apiAdd.hint, /NAME/);
+  assert.match(apiAdd.hint, /URL/);
+  const apiAddUrl = completeSlash('/api add openai ');
+  assert.match(apiAddUrl.hint, /URL/);
+  const apiKeySet = completeSlash('/api key set ');
+  assert.match(apiKeySet.hint, /SECRET/);
+  const rename = completeSlash('/rename ');
+  assert.match(rename.hint, /title/i);
+  const keyHelp = slashHelp('key');
+  assert.match(keyHelp, /\/api key set/);
+  assert.match(keyHelp, /bracket.key/);
   const providerHelp = slashHelp('provider');
-  assert.match(providerHelp, /\/provider key/);
   assert.match(providerHelp, /cannot be removed/i);
-  assert.match(providerHelp, /bracket.key/);
+  assert.match(providerHelp, /\/api key/);
+  const chats = completeSlash('/chats ');
+  assert.ok(chats.matches.some((m) => m.includes('list') || m.includes('new')));
+  assert.equal(canonSlash('chats'), 'chat');
+  const chat = completeSlash('/chat ', { workspaces: ['docs'], chats: [{ id: 'c1' }] });
+  assert.ok(chat.matches.some((m) => m.includes('list')));
+  assert.ok(chat.matches.some((m) => m.includes('rename')));
+  assert.ok(chat.matches.some((m) => m.includes('move')));
+  assert.ok(chat.matches.some((m) => m.includes('rm')));
+  const chatMove = completeSlash('/chat move ', { workspaces: ['docs'], chats: [{ id: 'c1' }] });
+  assert.ok(chatMove.matches.some((m) => m.includes('global') || m.includes('docs')));
+  assert.match(slashHelp('chat'), /\/chat rename/);
+  assert.match(slashHelp('chat'), /\/chat move/);
+  assert.match(slashHelp('chats'), /\/chat list/);
+  assert.equal(completeSlash('/move ').matches.some((m) => m.includes('/move ')), false);
 });
 
 test('thinking tag is applied to the last user turn only', async () => {
@@ -651,15 +719,8 @@ test('runLoop sends tools, runs streamed tool_calls, then posts tool results', a
   }
 });
 
-test('runLoop continues when a post-tool reply only announces the next step', async () => {
-  const { runLoop, looksLikeStalledPlan } = await import('./loop.js');
-  assert.equal(
-    looksLikeStalledPlan('Looking at the workspace structure, I will now create a Python script.'),
-    true
-  );
-  assert.equal(looksLikeStalledPlan('Romulus Hill is a person. https://example.com'), false);
-  assert.equal(looksLikeStalledPlan('Here is what I found about Romulus Hill.'), false);
-
+test('runLoop requires a tool call after tools; finish ends the turn', async () => {
+  const { runLoop, TOOL_PROTOCOL_NUDGE } = await import('./loop.js');
   const orig = globalThis.fetch;
   const bodies = [];
   let n = 0;
@@ -691,9 +752,10 @@ test('runLoop continues when a post-tool reply only announces the next step', as
       return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     }
     if (n === 2) {
+      // Text-only after tools — protocol violation even if tool_choice was required.
       const sse = [
         `data: ${JSON.stringify({
-          choices: [{ delta: { content: "Looking at the workspace, I'll now create the script." } }],
+          choices: [{ delta: { content: "I'll now make the fix to the controller:" } }],
         })}`,
         'data: [DONE]',
         '',
@@ -702,8 +764,25 @@ test('runLoop continues when a post-tool reply only announces the next step', as
     }
     const sse = [
       `data: ${JSON.stringify({
-        choices: [{ delta: { content: 'Wrote /srv/python_script_test.py' } }],
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_finish',
+                  type: 'function',
+                  function: {
+                    name: 'finish',
+                    arguments: JSON.stringify({ message: 'Wrote /srv/python_script_test.py' }),
+                  },
+                },
+              ],
+            },
+          },
+        ],
       })}`,
+      `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] })}`,
       'data: [DONE]',
       '',
     ].join('\n');
@@ -716,15 +795,97 @@ test('runLoop continues when a post-tool reply only announces the next step', as
       apiKey: 'sk-test',
       model: 'qwen',
       messages: [{ role: 'user', content: 'write a script' }],
-      tools: [{ type: 'function', function: { name: 'list_dir' } }],
+      tools: [
+        { type: 'function', function: { name: 'list_dir' } },
+        { type: 'function', function: { name: 'finish' } },
+      ],
       runTool: async () => 'index.js\npackage.json',
       onRetry: (msg) => notes.push(msg),
     });
     assert.equal(n, 3);
-    assert.match(bodies[2].messages.at(-1).content, /Continue the task/);
+    assert.equal(bodies[0].tool_choice, 'auto');
+    assert.equal(bodies[1].tool_choice, 'required');
+    assert.equal(bodies[2].tool_choice, 'required');
+    assert.match(String(bodies[2].messages.at(-1).content), new RegExp(TOOL_PROTOCOL_NUDGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     assert.equal(out.reason, 'stop');
-    assert.match(out.messages.at(-1).content, /Wrote/);
-    assert.ok(notes.some((m) => /described the next step/i.test(m)));
+    assert.ok(
+      out.messages.some(
+        (m) =>
+          m.role === 'assistant' &&
+          m.tool_calls?.some((tc) => tc.function?.name === 'finish') &&
+          /Wrote/.test(m.content || '')
+      )
+    );
+    assert.ok(notes.some((m) => /no tool call/i.test(m)));
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
+test('runLoop protocol-nudges twice when the model keeps returning text after tools', async () => {
+  const { runLoop } = await import('./loop.js');
+  const orig = globalThis.fetch;
+  let n = 0;
+  globalThis.fetch = async () => {
+    n += 1;
+    if (n === 1) {
+      const sse = [
+        `data: ${JSON.stringify({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_ls',
+                    type: 'function',
+                    function: { name: 'list_dir', arguments: '{"path":"."}' },
+                  },
+                ],
+              },
+            },
+          ],
+        })}`,
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] })}`,
+        'data: [DONE]',
+        '',
+      ].join('\n');
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+    if (n === 2 || n === 3) {
+      const sse = [
+        `data: ${JSON.stringify({
+          choices: [{ delta: { content: "I'll create a small Node.js script:" } }],
+        })}`,
+        'data: [DONE]',
+        '',
+      ].join('\n');
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+    const sse = [
+      `data: ${JSON.stringify({
+        choices: [{ delta: { content: 'Done — checked unreplied mail.' } }],
+      })}`,
+      'data: [DONE]',
+      '',
+    ].join('\n');
+    return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  try {
+    const out = await runLoop({
+      apiUrl: 'https://api.openai.com/v1',
+      apiKey: 'sk-test',
+      model: 'qwen',
+      messages: [{ role: 'user', content: 'check mail' }],
+      tools: [
+        { type: 'function', function: { name: 'list_dir' } },
+        { type: 'function', function: { name: 'finish' } },
+      ],
+      runTool: async () => 'ok',
+    });
+    assert.equal(n, 4);
+    assert.equal(out.reason, 'stop');
+    assert.match(out.messages.at(-1).content, /Done/);
   } finally {
     globalThis.fetch = orig;
   }
@@ -946,12 +1107,141 @@ test('runLoop compacts and retries when the API rejects an oversize prompt', asy
   }
 });
 
-test('local logo SVG rasterizes to a braille mark', async () => {
-  const { logoBraille, logoCellWidth, LOGO_URL, loadLogoSvg } = await import('./logo.js');
+test('local logo SVG rasterizes to a cell mark', async () => {
+  const { logoMark, LOGO_URL, LOGO_COLS, LOGO_ROWS, loadLogoSvg, detectImageProtocol } = await import('./logo.js');
   assert.match(LOGO_URL, /scalattice\.com\/resources\/logos\/scalattice\/logo-light-noword\.svg/);
   assert.match(loadLogoSvg(), /<path /);
-  const lines = logoBraille({ width: 12, height: 12, color: false });
-  assert.equal(lines.length, 3);
-  assert.equal(logoCellWidth(lines), 6);
-  assert.match(lines.join('\n'), /[\u2800-\u28FF]/);
+  assert.match(loadLogoSvg(), /M82 430\.001H190\.75/);
+  assert.doesNotMatch(loadLogoSvg(), /407\.403 282\.854/);
+  const prev = process.env.SCALATTICE_BRACKET_LOGO;
+  process.env.SCALATTICE_BRACKET_LOGO = 'cells';
+  try {
+    const mark = logoMark({ cols: LOGO_COLS, rows: LOGO_ROWS, color: false });
+    assert.equal(mark.width, LOGO_COLS);
+    assert.equal(mark.lines.length, LOGO_ROWS);
+    assert.equal(mark.protocol, 'cells');
+    assert.match(mark.lines.join('\n'), /[\u2800-\u28FF]/);
+    assert.equal(detectImageProtocol(), 'cells');
+    assert.match(mark.lines.join('\n'), / {2,}/);
+  } finally {
+    if (prev === undefined) delete process.env.SCALATTICE_BRACKET_LOGO;
+    else process.env.SCALATTICE_BRACKET_LOGO = prev;
+  }
+});
+
+test('logo pulses between white and sunny orange', async () => {
+  const {
+    logoMark,
+    logoPulseFg,
+    logoPulseFgFromPhase,
+    LOGO_COLS,
+    LOGO_ROWS,
+    LOGO_PULSE_MS,
+    LOGO_PULSE_BUSY_MS,
+  } = await import('./logo.js');
+  assert.ok(LOGO_PULSE_BUSY_MS < LOGO_PULSE_MS);
+  assert.deepEqual(logoPulseFg(0), { r: 245, g: 245, b: 245 });
+  assert.deepEqual(logoPulseFg(LOGO_PULSE_MS / 2), { r: 247, g: 75, b: 1 });
+  assert.deepEqual(logoPulseFgFromPhase(0.5), { r: 247, g: 75, b: 1 });
+  assert.deepEqual(logoPulseFg(LOGO_PULSE_BUSY_MS / 2, LOGO_PULSE_BUSY_MS), { r: 247, g: 75, b: 1 });
+  const prev = process.env.SCALATTICE_BRACKET_LOGO;
+  process.env.SCALATTICE_BRACKET_LOGO = 'cells';
+  try {
+    const w = logoMark({ cols: LOGO_COLS, rows: LOGO_ROWS, color: true, now: 0 });
+    const o = logoMark({ cols: LOGO_COLS, rows: LOGO_ROWS, color: true, now: LOGO_PULSE_MS / 2 });
+    assert.match(w.lines.join('\n'), /38;2;245;245;245/);
+    assert.match(o.lines.join('\n'), /38;2;247;75;1/);
+  } finally {
+    if (prev === undefined) delete process.env.SCALATTICE_BRACKET_LOGO;
+    else process.env.SCALATTICE_BRACKET_LOGO = prev;
+  }
+});
+
+test('logoMark emits Kitty graphics when forced', async () => {
+  const { logoMark, LOGO_COLS, LOGO_ROWS } = await import('./logo.js');
+  const prev = process.env.SCALATTICE_BRACKET_LOGO;
+  process.env.SCALATTICE_BRACKET_LOGO = 'kitty';
+  try {
+    const mark = logoMark({ cols: LOGO_COLS, rows: LOGO_ROWS, color: true });
+    assert.equal(mark.protocol, 'kitty');
+    assert.equal(mark.width, LOGO_COLS);
+    assert.match(mark.lines[0], /\x1b_G.*C=1/);
+    assert.match(mark.lines[0], new RegExp(` {${LOGO_COLS}}$`));
+    assert.equal(mark.lines[1], ' '.repeat(LOGO_COLS));
+    assert.equal(mark.lines.length, LOGO_ROWS);
+  } finally {
+    if (prev === undefined) delete process.env.SCALATTICE_BRACKET_LOGO;
+    else process.env.SCALATTICE_BRACKET_LOGO = prev;
+  }
+});
+
+test('renderImage decodes PNG and JPEG bytes', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { decodeImage, renderImage } = await import('./image.js');
+  const media = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'media');
+  const png = decodeImage(fs.readFileSync(path.join(media, 'logo-mark.png')));
+  assert.equal(png.format, 'png');
+  assert.ok(png.width >= 128);
+  assert.equal(png.rgba.length, png.width * png.height * 4);
+  const cells = renderImage(png, { cols: 8, rows: 4, protocol: 'cells', style: 'braille', color: false });
+  assert.equal(cells.protocol, 'cells');
+  assert.equal(cells.lines.length, 4);
+  assert.match(cells.lines.join('\n'), /[\u2800-\u28FF]/);
+
+  // Tiny baseline greyscale JPEG (8×8) — exercise jpg decode + kitty passthrough.
+  const u16 = (n) => Buffer.from([(n >> 8) & 255, n & 255]);
+  const dcL = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
+  const dcV = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  const dhtDc = Buffer.alloc(1 + 16 + dcV.length);
+  dhtDc[0] = 0x00;
+  for (let i = 0; i < 16; i += 1) dhtDc[1 + i] = dcL[i];
+  dcV.forEach((v, i) => {
+    dhtDc[17 + i] = v;
+  });
+  const acL = [0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7d];
+  const acV = [
+    0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07, 0x22, 0x71, 0x14, 0x32,
+    0x81, 0x91, 0xa1, 0x08, 0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0, 0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16,
+    0x17, 0x18, 0x19, 0x1a, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45,
+    0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
+    0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x92, 0x93, 0x94,
+    0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6,
+    0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8,
+    0xd9, 0xda, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
+    0xf9, 0xfa,
+  ];
+  const dhtAc = Buffer.alloc(1 + 16 + acV.length);
+  dhtAc[0] = 0x10;
+  for (let i = 0; i < 16; i += 1) dhtAc[1 + i] = acL[i];
+  acV.forEach((v, i) => {
+    dhtAc[17 + i] = v;
+  });
+  const dqt = Buffer.alloc(65);
+  for (let i = 1; i < 65; i += 1) dqt[i] = 16;
+  const jpg = Buffer.concat([
+    Buffer.from([0xff, 0xd8, 0xff, 0xdb]),
+    u16(67),
+    dqt,
+    Buffer.from([0xff, 0xc0]),
+    u16(11),
+    Buffer.from([8, 0, 8, 0, 8, 1, 1, 0x11, 0]),
+    Buffer.from([0xff, 0xc4]),
+    u16(dhtDc.length + 2),
+    dhtDc,
+    Buffer.from([0xff, 0xc4]),
+    u16(dhtAc.length + 2),
+    dhtAc,
+    Buffer.from([0xff, 0xda]),
+    u16(8),
+    Buffer.from([1, 1, 0x00, 0, 0x3f, 0, 0x28, 0xff, 0xd9]),
+  ]);
+  const decoded = decodeImage(jpg);
+  assert.equal(decoded.format, 'jpg');
+  assert.equal(decoded.width, 8);
+  assert.equal(decoded.height, 8);
+  const kitty = renderImage(decoded, { cols: 4, rows: 2, protocol: 'kitty' });
+  assert.equal(kitty.protocol, 'kitty');
+  assert.match(kitty.lines[0], /\x1b_G.*f=25/);
 });

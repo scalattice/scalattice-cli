@@ -1,7 +1,14 @@
 import path from 'node:path';
 import { chatCompletion } from './client.js';
 
-const WRITE_TOOLS = new Set(['bash', 'write_file', 'edit_file', 'delegate', 'kill_shell']);
+const WRITE_TOOLS = new Set([
+  'bash',
+  'write_file',
+  'edit_file',
+  'delegate',
+  'spawn_agent',
+  'kill_shell',
+]);
 
 export function routerEnabled(settings, env = process.env) {
   const raw = String(env.SCALATTICE_BRACKET_ROUTER ?? '').trim().toLowerCase();

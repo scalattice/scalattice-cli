@@ -75,3 +75,37 @@ test('working env key still wins', async () => {
     assert.equal(auth.authNote, '');
   });
 });
+
+test('Cloud session alone does not start Bracket', async () => {
+  await withConfigDir(async () => {
+    mockModels(new Set());
+    await assert.rejects(
+      () =>
+        resolveBracketAuth({
+          apiUrl: 'https://api.scalattice.cloud/v1',
+          apiKey: '',
+          sessionToken: 'sess_fake',
+          mgmtKey: '',
+          cloudUrl: 'https://scalattice.cloud',
+        }),
+      /needs its own developer inference key|Set a key/i
+    );
+  });
+});
+
+test('allowMissing opens Bracket without a key for /key set', async () => {
+  await withConfigDir(async () => {
+    mockModels(new Set());
+    const auth = await resolveBracketAuth(
+      {
+        apiUrl: 'https://api.scalattice.cloud/v1',
+        apiKey: '',
+        sessionToken: '',
+        mgmtKey: '',
+      },
+      { allowMissing: true }
+    );
+    assert.equal(auth.apiKey, '');
+    assert.equal(auth.needsKey, true);
+  });
+});
