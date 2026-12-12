@@ -5,6 +5,7 @@ import {
   CODE,
   DIM,
   ITALIC,
+  LINK,
   MUTED,
   RESET,
   STRIKE,
@@ -14,8 +15,19 @@ import {
 
 export function stripAnsi(s) {
   return String(s || '')
+    .replace(/\x1b_G[^\x1b]*(?:\x1b\\|\x07)/g, '') // Kitty graphics
+    .replace(/\x1b\]1337;[^\x07]*\x07/g, '') // iTerm2 inline images
+    .replace(/\x1bP[^]*?\x1b\\/g, '') // Sixel
+    .replace(/\x1b\[\?80[hl]/g, '')
     .replace(/\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
     .replace(/\x1b\[[0-9;]*m/g, '');
+}
+
+/** Visible cell width (ANSI / Kitty / iTerm payloads stripped). */
+export function visibleWidth(s) {
+  // Image protocols use C=1 (or equivalent) plus explicit spacer cells in the
+  // string, so stripped length already matches the reserved mark width.
+  return stripAnsi(String(s || '')).length;
 }
 
 function paint(code, s) {
@@ -42,7 +54,7 @@ export function httpUrl(raw) {
 export function oscHyperlink(href, label, { color = true } = {}) {
   const url = httpUrl(href);
   const text = label || href || url;
-  const painted = color ? paint(`${UNDERLINE}${ACCENT}`, text) : text;
+  const painted = color ? paint(`${UNDERLINE}${LINK}`, text) : text;
   if (!url) return painted;
   return `\x1b]8;;${url}\x1b\\${painted}${OSC8_CLOSE}`;
 }
@@ -160,7 +172,7 @@ export function inlineMarkdown(src, { color = true, links = true } = {}) {
   let i = 0;
   let out = '';
   const wrap = (code, text) => (color ? paint(code, text) : text);
-  const linkify = (href, label) => (links ? oscHyperlink(href, label, { color }) : color ? wrap(`${UNDERLINE}${ACCENT}`, label || href) : label || href);
+  const linkify = (href, label) => (links ? oscHyperlink(href, label, { color }) : color ? wrap(`${UNDERLINE}${LINK}`, label || href) : label || href);
 
   while (i < s.length) {
     const rest = s.slice(i);

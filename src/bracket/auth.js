@@ -1,8 +1,5 @@
 import { loadConfig } from '../config.js';
-import {
-  mintBracketKey,
-  readStoredKey,
-} from './key.js';
+import { readStoredKey } from './key.js';
 import { listModels } from './client.js';
 import {
   getActiveProvider,
@@ -11,10 +8,8 @@ import {
 } from './providers.js';
 import {
   bracketAuthHint,
-  isAuthFailure,
   isIncorrectApiKey,
   looksLikeInferenceKey,
-  probeSession,
   wrongKeyHint,
 } from '../session.js';
 
@@ -28,19 +23,35 @@ async function inferenceKeyAccepted(apiUrl, apiKey) {
   }
 }
 
+/** Placeholder auth for interactive setup (no working key yet). */
+export function unresolvedBracketAuth(cfg = loadConfig()) {
+  const rec = getActiveProvider();
+  return {
+    ...cfg,
+    apiUrl: isScalatticeProvider(rec) ? cfg.apiUrl : rec.apiUrl,
+    apiKey: '',
+    keySource: '',
+    authNote: '',
+    needsKey: true,
+    providerId: rec.id,
+    providerName: rec.name,
+  };
+}
+
 /**
- * Inference needs an `slt_…` key on Scalattice. Other providers use their stored secret.
- * Env is tried first, then ~/.config/scalattice/bracket.key. A dead env secret
- * (common after remint while SCALATTICE_API_KEY / OPENAI_API_KEY still holds the
- * old value) must not win over a working file.
+ * Bracket auth is separate from CLI login.
+ * Scalattice: env (SCALATTICE_API_KEY / OPENAI_API_KEY) or ~/.config/scalattice/bracket.key.
+ * Other providers: their stored secret.
+ * No auto-mint from Cloud session — set a key with `/api key set` or `scalattice bracket api key set`.
  */
-export async function resolveBracketAuth(cfg = loadConfig()) {
+export async function resolveBracketAuth(cfg = loadConfig(), { allowMissing = false } = {}) {
   const rec = getActiveProvider();
   if (!isScalatticeProvider(rec)) {
     const key = providerKey(rec, cfg);
     if (!key) {
+      if (allowMissing) return unresolvedBracketAuth(cfg);
       throw new Error(
-        `Provider "${rec.name}" has no API key.\nSet one:  scalattice bracket provider key set SECRET\nOr:       /provider key set SECRET`
+        `Provider "${rec.name}" has no API key.\nSet one:  scalattice bracket api key set SECRET\nOr inside Bracket:  /api key set SECRET`
       );
     }
     return {
@@ -58,6 +69,7 @@ export async function resolveBracketAuth(cfg = loadConfig()) {
     apiKey,
     keySource,
     authNote,
+    needsKey: false,
     providerId: rec.id,
     providerName: rec.name,
   });
@@ -72,7 +84,13 @@ export async function resolveBracketAuth(cfg = loadConfig()) {
   if (envKey) candidates.push({ key: envKey, source: 'env' });
   if (stored && stored !== envKey) candidates.push({ key: stored, source: 'bracket.key' });
 
+  if (!candidates.length) {
+    if (allowMissing) return unresolvedBracketAuth(cfg);
+    throw new Error(bracketAuthHint(cfg));
+  }
+
   let envRejected = false;
+  let fileRejected = false;
   for (const c of candidates) {
     if (await inferenceKeyAccepted(cfg.apiUrl, c.key)) {
       const note =
@@ -82,26 +100,31 @@ export async function resolveBracketAuth(cfg = loadConfig()) {
       return apply(c.key, c.source, note);
     }
     if (c.source === 'env') envRejected = true;
+    if (c.source === 'bracket.key') fileRejected = true;
   }
 
-  if (!cfg.sessionToken && !cfg.mgmtKey) {
-    throw new Error(bracketAuthHint(cfg));
+  if (allowMissing) {
+    const auth = unresolvedBracketAuth(cfg);
+    auth.authNote = envRejected
+      ? 'SCALATTICE_API_KEY / OPENAI_API_KEY was rejected. Set a working key with /api key set slt_…'
+      : fileRejected
+        ? 'Saved bracket.key was rejected. Set a working key with /api key set slt_…'
+        : 'No inference key yet. Set one with /api key set slt_…';
+    return auth;
   }
-  const me = cfg.sessionToken ? await probeSession(cfg) : { ok: true };
-  if (!me) {
-    throw new Error(bracketAuthHint(cfg));
-  }
-  try {
-    const secret = await mintBracketKey(cfg);
-    return apply(
-      secret,
-      'created',
+
+  throw new Error(
+    [
+      'No working Bracket inference key.',
       envRejected
-        ? 'SCALATTICE_API_KEY / OPENAI_API_KEY was rejected. Minted a new Bracket key. Unset the env var or the next launch will try the dead secret first.'
-        : ''
-    );
-  } catch (err) {
-    if (isAuthFailure(err)) throw new Error(bracketAuthHint(cfg));
-    throw err;
-  }
+        ? 'SCALATTICE_API_KEY / OPENAI_API_KEY was rejected by the API.'
+        : 'The saved bracket.key was rejected by the API.',
+      '',
+      'Set a developer key (slt_…) yourself:',
+      '  export SCALATTICE_API_KEY=slt_…',
+      '  scalattice bracket api key set slt_…',
+      '  Or open Bracket and run:  /api key set slt_…',
+      '  scalattice bracket api key new   # optional mint; needs CLI login for that step only',
+    ].join('\n')
+  );
 }

@@ -6,6 +6,9 @@ import { runDiagnostics } from './diagnostics.js';
 import { runHooks } from './hooks.js';
 import { isMcpToolName } from './mcpClient.js';
 import { globToRegExp, looksBinary, resolveWorkspacePath, walkFiles } from './paths.js';
+import { saveDurableFact, searchDurableMemory } from './durableMemory.js';
+import { spawnToolShell } from './sandbox.js';
+import { tableHeader } from './theme.js';
 import { webFetchTool, webSearchTool } from './web.js';
 
 const MAX_READ_BYTES = 512 * 1024;
@@ -30,7 +33,21 @@ function fn(name, description, properties, required = []) {
   };
 }
 
+/** Ends the agent turn with a user-visible reply. Required after tools (see runLoop tool_choice). */
+export const FINISH_TOOL_NAME = 'finish';
+
 export const TOOL_DEFS = [
+  fn(
+    FINISH_TOOL_NAME,
+    'End your turn and show this final reply to the user. Call only when the task is done or you need the user. Never call finish to announce what you will do next — call write_file, edit_file, bash, etc. first, then finish with the result.',
+    {
+      message: {
+        type: 'string',
+        description: 'Final Markdown reply shown to the user',
+      },
+    },
+    ['message']
+  ),
   fn(
     'bash',
     'Run a shell command in the workspace. Use for git, tests, builds, and inspection. Quote paths with spaces. Set background true for long jobs (tests, servers) and await_shell later.',
@@ -172,12 +189,75 @@ export const TOOL_DEFS = [
   ),
   fn(
     'delegate',
-    'Run a nested Bracket pass on a focused subtask. Use for parallel investigation. Do not nest further.',
+    'Alias for spawn_agent with role coder. Prefer spawn_agent when choosing a role.',
     {
       task: { type: 'string', description: 'What the sub-agent should do' },
       model: { type: 'string', description: 'Optional catalog model id' },
+      role: { type: 'string', description: 'Optional agent role (coder, researcher, reviewer, orchestrator)' },
     },
     ['task']
+  ),
+  fn(
+    'spawn_agent',
+    'Start a nested agent on a focused subtask. You may call several spawn_agent tools in one turn for parallel work, then await_agents.',
+    {
+      task: { type: 'string', description: 'What the sub-agent should do' },
+      role: {
+        type: 'string',
+        description: 'Agent role: orchestrator | coder | researcher | reviewer | or a project agent id',
+      },
+      model: { type: 'string', description: 'Optional catalog model id' },
+    },
+    ['task']
+  ),
+  fn(
+    'await_agents',
+    'Wait for or summarize spawned agents. Pass ids from spawn_agent results, or omit to list all.',
+    {
+      ids: { type: 'array', items: { type: 'string' }, description: 'Agent ids to await' },
+    },
+    []
+  ),
+  fn(
+    'memory_read',
+    'Read shared blackboard memory (notes, findings, agents, or omit key for full snapshot).',
+    {
+      key: { type: 'string', description: 'notes | findings | agents | or omit' },
+    },
+    []
+  ),
+  fn(
+    'memory_write',
+    'Append a note to shared blackboard memory.',
+    {
+      key: { type: 'string', description: 'Usually notes' },
+      value: { type: 'string', description: 'Text to store' },
+    },
+    ['value']
+  ),
+  fn(
+    'publish_finding',
+    'Publish a structured finding to the shared blackboard for other agents.',
+    {
+      text: { type: 'string', description: 'Finding text' },
+    },
+    ['text']
+  ),
+  fn(
+    'memory_search',
+    'Search durable project/user memory (.scalattice/memory*).',
+    {
+      query: { type: 'string', description: 'Search text' },
+    },
+    []
+  ),
+  fn(
+    'memory_save',
+    'Persist a fact to durable project memory for future sessions.',
+    {
+      text: { type: 'string', description: 'Fact to remember' },
+    },
+    ['text']
   ),
 ];
 
@@ -227,26 +307,18 @@ function stopChild(child) {
   }
 }
 
-function runBash({ command, timeout_ms }, cwd, signal) {
+function runBash({ command, timeout_ms }, cwd, signal, sandbox = 'off') {
   const timeout = Math.min(Math.max(Number(timeout_ms) || 120_000, 1000), 300_000);
-  const isWin = process.platform === 'win32';
   if (signal?.aborted) {
     return Promise.reject(interruptedError());
   }
 
-  const child = isWin
-    ? spawn('cmd.exe', ['/d', '/s', '/c', command], {
-        cwd,
-        env: process.env,
-        windowsHide: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      })
-    : spawn('/bin/bash', ['-c', command], {
-        cwd,
-        env: process.env,
-        detached: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
+  let child;
+  try {
+    child = spawnToolShell(command, { cwd, signal, sandbox });
+  } catch (err) {
+    return Promise.resolve(`failed to spawn shell: ${err.message}`);
+  }
 
   return new Promise((resolve, reject) => {
     let stdout = '';
@@ -421,6 +493,9 @@ export function createToolRunner({
   backgrounds,
   mcp,
   runDelegate,
+  sandbox = 'off',
+  blackboard,
+  agents,
 } = {}) {
   return async function runTool(call) {
     const name = call.function?.name || call.name;
@@ -441,14 +516,17 @@ export function createToolRunner({
       const hookPre = await runHooks('PreToolUse', { cwd, signal });
       let out;
       switch (name) {
+        case FINISH_TOOL_NAME:
+          out = 'finished';
+          break;
         case 'bash':
           if (!args.command) throw new Error('command is required');
           if (args.background) {
             if (!backgrounds?.start) throw new Error('Background shells are not available.');
-            const id = backgrounds.start(args.command, cwd, signal);
+            const id = backgrounds.start(args.command, cwd, signal, sandbox);
             out = `Started background job ${id}. Use await_shell or list_shells.`;
           } else {
-            out = await runBash(args, cwd, signal);
+            out = await runBash(args, cwd, signal, sandbox);
           }
           break;
         case 'read_file':
@@ -490,7 +568,12 @@ export function createToolRunner({
         case 'git_diff': {
           const extra = args.path ? ` -- ${JSON.stringify(args.path)}` : '';
           const staged = args.staged ? ' --cached' : '';
-          out = await runBash({ command: `git status -sb && git diff${staged}${extra}` }, cwd, signal);
+          out = await runBash(
+            { command: `git status -sb && git diff${staged}${extra}` },
+            cwd,
+            signal,
+            sandbox
+          );
           break;
         }
         case 'diagnostics':
@@ -508,9 +591,40 @@ export function createToolRunner({
           out = backgrounds.kill(args.id);
           break;
         case 'delegate':
-          if (typeof runDelegate !== 'function') throw new Error('delegate is not available in this turn.');
+        case 'spawn_agent': {
+          const spawn = agents?.spawn || runDelegate;
+          if (typeof spawn !== 'function') throw new Error('spawn_agent is not available in this turn.');
           if (!args.task) throw new Error('task is required');
-          out = await runDelegate(args);
+          out = await spawn({
+            task: args.task,
+            model: args.model,
+            role: args.role || (name === 'delegate' ? 'coder' : args.role) || 'coder',
+            signal,
+          });
+          break;
+        }
+        case 'await_agents':
+          if (!agents?.awaitAgents) throw new Error('await_agents is not available in this turn.');
+          out = await agents.awaitAgents(args.ids);
+          break;
+        case 'memory_read':
+          if (!blackboard?.read) throw new Error('memory is not available in this turn.');
+          out = blackboard.read(args.key);
+          break;
+        case 'memory_write':
+          if (!blackboard?.write) throw new Error('memory is not available in this turn.');
+          out = blackboard.write(args.key || 'notes', args.value);
+          break;
+        case 'publish_finding':
+          if (!blackboard?.publishFinding) throw new Error('memory is not available in this turn.');
+          out = blackboard.publishFinding(args.text);
+          break;
+        case 'memory_search':
+          out = searchDurableMemory(cwd, args.query || '');
+          break;
+        case 'memory_save':
+          if (!args.text) throw new Error('text is required');
+          out = saveDurableFact(cwd, args.text);
           break;
         default:
           if (isMcpToolName(name) && mcp?.call) {
@@ -532,14 +646,28 @@ export function createToolRunner({
 export function toolSummary(call) {
   const name = call.function?.name || 'tool';
   const args = parseArgs(call.function?.arguments);
+  if (name === FINISH_TOOL_NAME) {
+    const msg = String(args.message || '').replace(/\s+/g, ' ').trim();
+    return msg ? `finish  ${msg.slice(0, 80)}` : 'finish';
+  }
   if (name === 'bash') return `bash  ${args.command || ''}`.trim();
   if (name === 'web_search') return `web_search  ${args.query || ''}`.trim();
   if (name === 'web_fetch') return `web_fetch  ${args.url || ''}`.trim();
-  if (name === 'delegate') return `delegate  ${String(args.task || '').slice(0, 80)}`.trim();
+  if (name === 'delegate' || name === 'spawn_agent') {
+    return `${name}  ${args.role || 'coder'}  ${String(args.task || '').slice(0, 80)}`.trim();
+  }
   if (args.path) return `${name}  ${args.path}`;
   if (args.pattern) return `${name}  ${args.pattern}`;
   if (args.id) return `${name}  ${args.id}`;
   return name;
+}
+
+/** Parse finish.message from a tool call. */
+export function finishToolMessage(call) {
+  const name = call?.function?.name || call?.name;
+  if (name !== FINISH_TOOL_NAME) return '';
+  const args = parseArgs(call.function?.arguments ?? call.arguments);
+  return String(args.message ?? '').trim();
 }
 
 export function toolsPrompt(defs = TOOL_DEFS) {
@@ -547,7 +675,7 @@ export function toolsPrompt(defs = TOOL_DEFS) {
   return [
     'You have OpenAI function tools on this request (including web_search and web_fetch). Call them with tool_calls (function name + JSON arguments). Do not print a tutorial about the tools.',
     'Prefer tools over guessing. Use glob/list_dir/grep, then read_file in slices. Use web_search and web_fetch for live pages.',
-    'After a tool result, either call the next tool or answer with the result. Never stop at "I will now…" or "let me create…".',
+    `After tool results the harness requires a tool call. Call the next tool, or call ${FINISH_TOOL_NAME} with your final user-facing message. Do not reply with plain text only after tools. Never call ${FINISH_TOOL_NAME} only to announce the next step.`,
     'If a template cannot emit native tool_calls, a <tool_call>{"name":"TOOL_NAME","arguments":{}}</tool_call> block is also accepted.',
     listed.length ? `Tools: ${listed.map((row) => row.split(':')[0]).join(', ')}.` : '',
   ]
@@ -561,10 +689,11 @@ export function toolsBlock(extra = []) {
     const desc = String(t.function.description || '').split('.')[0];
     return [name, desc];
   });
-  const w = Math.max(...rows.map((r) => r[0].length));
+  const w = Math.max('tool'.length, ...rows.map((r) => r[0].length));
   return [
     'The model can call these tools while it works. Ask in the chat.',
     '',
+    ...tableHeader(`${'tool'.padEnd(w)}  description`),
     ...rows.map(([name, desc]) => `${name.padEnd(w)}  ${desc}`),
   ].join('\n');
 }

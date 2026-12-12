@@ -17,14 +17,19 @@ export function sessionRefreshHint(cfg) {
   ].join('\n');
 }
 
-export function bracketAuthHint(cfg) {
+export function bracketAuthHint(cfg = {}) {
+  const cloud = cfg?.cloudUrl || 'https://scalattice.cloud';
   return [
-    sessionRefreshHint(cfg),
-    '',
-    'Bracket calls the inference API, so it needs a developer key (slt_…).',
+    'Bracket needs its own developer inference key (slt_…).',
+    'CLI login (Cloud session) is separate and is not used to start Bracket.',
     'Not an account management key (slt_mgmt_…) and not a provider token (slt_provider_…).',
-    'A live session is enough. Bracket mints the developer key.',
-    'To set one yourself:  export SCALATTICE_API_KEY=slt_…',
+    '',
+    'Set a key one of these ways:',
+    '  export SCALATTICE_API_KEY=slt_…',
+    '  scalattice bracket api key set slt_…',
+    '  Open Bracket and run:  /api key set slt_…',
+    `  Create a key at ${cloud}/account (developers keys), then set it as above.`,
+    '  scalattice bracket api key new   # optional mint; needs CLI login for that step only',
   ].join('\n');
 }
 

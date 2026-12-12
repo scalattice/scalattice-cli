@@ -116,7 +116,8 @@ test('palette has no turquoise', async () => {
   assert.doesNotMatch(blob, /38;2;34;211;238/);
   assert.doesNotMatch(blob, /38;2;125;211;252/);
   assert.match(LOGO, /38;2;245;245;245/);
-  assert.match(ACCENT, /38;2;167;139;250/);
+  assert.match(ACCENT, /38;2;247;75;1/);
+  assert.match(TEXT, /38;2;203;207;210/);
 });
 
 test('pickDefaultModel prefers the last used model over the catalog default', async () => {

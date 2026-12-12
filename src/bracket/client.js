@@ -237,6 +237,7 @@ export async function chatCompletion({
   settings,
   temperature = 0.2,
   max_tokens = 2048,
+  toolChoice = 'auto',
   signal,
   onDelta,
 } = {}) {
@@ -255,7 +256,8 @@ export async function chatCompletion({
   );
   if (tools?.length) {
     body.tools = tools;
-    body.tool_choice = 'auto';
+    const choice = String(toolChoice || 'auto').toLowerCase();
+    body.tool_choice = choice === 'required' ? 'required' : 'auto';
   }
   const url = inferenceUrl(apiUrl, '/chat/completions');
   const res = await fetch(url, {

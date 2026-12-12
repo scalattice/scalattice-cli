@@ -22,7 +22,7 @@ test('scalattice --help still documents login and mcp', () => {
   assert.match(r.stdout, /scalattice mcp/);
   assert.match(r.stdout, /scalattice update/);
   assert.match(r.stdout, /scalattice bracket/);
-  assert.match(r.stdout, /scalattice bracket provider key/);
+  assert.match(r.stdout, /scalattice bracket api/);
   assert.doesNotMatch(r.stdout, /scalattice agent\b/);
 });
 
@@ -38,33 +38,43 @@ test('scalattice bracket --help names Bracket', () => {
   assert.match(r.stdout, /\/mode/);
   assert.match(r.stdout, /--region/);
   assert.match(r.stdout, /\/help \[command\]/);
-  assert.match(r.stdout, /\/chats/);
+  assert.match(r.stdout, /\/chat/);
   assert.match(r.stdout, /\/tools/);
-  assert.match(r.stdout, /\/provider/);
-  assert.match(r.stdout, /bracket provider key \[show\|set\|new\|roll\|revoke\]/);
+  assert.match(r.stdout, /\/api/);
+  assert.match(r.stdout, /\/delete/);
+  assert.doesNotMatch(r.stdout, /\/forget/);
+  assert.match(r.stdout, /bracket api/);
   assert.match(r.stdout, /Tab completes/);
 });
 
 test('banner names Scalattice Bracket and can show credits', async () => {
   const { renderBanner } = await import('./tui.js');
-  const text = renderBanner({
-    cwd: '/tmp/ws',
-    model: 'qwen-3-coder-30b-a3b',
-    yolo: false,
-    email: 'dev@example.com',
-    columns: 80,
-    credits: ['Wallet $12.34 · spent $1.00', 'qwen-3-coder-30b-a3b unlimited'],
-    policy: 'stream on · think on · region auto · vet 1 · security tier1',
-  });
-  assert.match(text, /Scalattice Bracket/);
-  assert.match(text, /\/tmp\/ws/);
-  assert.match(text, /dev@example.com/);
-  assert.match(text, /Wallet \$12\.34/);
-  assert.match(text, /stream on · think on · region auto · vet 1 · security tier1/);
-  assert.match(text, /[\u2800-\u28FF]/);
-  assert.doesNotMatch(text, /\[ \]\s+Scalattice Bracket/);
-  assert.doesNotMatch(text, /coding harness/);
-  assert.doesNotMatch(text, /38;2;34;211;238/);
+  const prev = process.env.SCALATTICE_BRACKET_LOGO;
+  process.env.SCALATTICE_BRACKET_LOGO = 'cells';
+  try {
+    const text = renderBanner({
+      cwd: '/tmp/ws',
+      model: 'qwen-3-coder-30b-a3b',
+      yolo: false,
+      email: 'dev@example.com',
+      columns: 120,
+      credits: ['Wallet $12.34 · spent $1.00', 'qwen-3-coder-30b-a3b unlimited'],
+      policy: 'stream on · think on · region auto · vet 1 · security tier1',
+    });
+    assert.match(text, /Scalattice Bracket/);
+    assert.match(text, /BRACKET/);
+    assert.match(text, /\/tmp\/ws/);
+    assert.match(text, /dev@example.com/);
+    assert.match(text, /Wallet \$12\.34/);
+    assert.match(text, /stream on · think on · region auto · vet 1 · security tier1/);
+    assert.match(text, /[\u2800-\u28FF]/);
+    assert.doesNotMatch(text, /\[ \]\s+Scalattice Bracket/);
+    assert.doesNotMatch(text, /coding harness/);
+    assert.doesNotMatch(text, /38;2;34;211;238/);
+  } finally {
+    if (prev === undefined) delete process.env.SCALATTICE_BRACKET_LOGO;
+    else process.env.SCALATTICE_BRACKET_LOGO = prev;
+  }
 });
 
 test('intro stays a fixed block above the transcript', async () => {
@@ -72,10 +82,9 @@ test('intro stays a fixed block above the transcript', async () => {
   const meta = { cwd: '/tmp/ws', model: 'qwen-3-coder-30b-a3b', yolo: false };
   const intro = renderIntro(meta);
   assert.match(intro, /Scalattice Bracket/);
-  assert.match(intro, /Ask about this workspace/);
   assert.match(intro, /\/help \[command\]/);
-  assert.match(intro, /\/chats/);
-  assert.match(intro, /PgUp/);
+  assert.match(intro, /\/chat/);
+  assert.match(intro, /Ctrl\+/);
   assert.equal(introRowCount(meta), intro.split('\n').length);
   assert.ok(introRowCount(meta) >= 6);
 });
@@ -95,21 +104,28 @@ test('wide layout keeps chats in a full-height scrollable panel', async () => {
   const lay = layoutFrame({ columns: 120, chats });
   assert.equal(lay.showSide, true);
   assert.equal(lay.cols, 120);
-  assert.equal(lay.mainW, 92);
-  assert.equal(top.length, 92);
+  assert.equal(lay.mainW, 86);
+  assert.equal(top.length, 86);
 
   const plines = renderChatPanel(
     { chats, currentId: 'c1' },
-    { height: 12, offset: 0, width: 28 }
+    { height: 12, offset: 0, width: 34 }
   );
   assert.equal(plines.length, 12);
   const panelText = plines.join('\n');
-  assert.match(panelText, /Chats/);
+  assert.match(panelText, /Explorer/);
   assert.match(panelText, /Chat 1/);
   assert.doesNotMatch(panelText, /Chat 40/);
-  const scrolled = chatSidebarView({ chats, currentId: 'c40' }, 12, 31);
+  const named = renderChatPanel(
+    { chats, currentId: 'c1', workspaceName: 'scalattice-cli' },
+    { height: 12, offset: 0, width: 34 }
+  ).join('\n');
+  assert.match(named, /Explorer/);
+  assert.match(named, /scalattice-cli/);
+  const scrolled = chatSidebarView({ chats, currentId: 'c40' }, 12, 999);
   assert.ok(scrolled.shown.some((item) => item.title === 'Chat 40'));
   assert.ok(scrolled.offset > 0);
+  assert.ok(scrolled.items.some((item) => item.kind === 'workspace'));
 
   const narrow = renderBanner({
     cwd: '/tmp/ws',
@@ -159,15 +175,84 @@ test('thinking is guttered italic, not plain assistant text', async () => {
   assert.match(next.text, /more/);
 });
 
-test('line submit accepts CR, LF, CRLF, and a line glued to enter', async () => {
-  const { splitLineSubmit } = await import('./tui.js');
+test('left/right arrow helpers and input cursor line', async () => {
+  const { isPlainArrowLeft, isPlainArrowRight, inputLineAtCursor } = await import('./tui.js');
+  assert.equal(isPlainArrowLeft('\x1b[D'), true);
+  assert.equal(isPlainArrowRight('\x1b[C'), true);
+  assert.equal(isPlainArrowLeft('\x1b[C'), false);
+  const at = inputLineAtCursor('hello\nworld', 8);
+  assert.equal(at.line, 'world');
+  assert.equal(at.col, 2);
+});
+
+test('splitMarkdownFolds extracts fenced code blocks', async () => {
+  const { splitMarkdownFolds, historyWindow } = await import('./tui.js');
+  const chunks = splitMarkdownFolds('intro\n```js\nconst x = 1\n```\noutro');
+  assert.equal(chunks[0].kind, 'text');
+  assert.equal(chunks[1].kind, 'fold');
+  assert.equal(chunks[1].title, 'code · js');
+  assert.deepEqual(chunks[1].lines, ['const x = 1']);
+  const win = historyWindow(['a', 'b', 'c', 'd'], 2, 1);
+  assert.equal(win.start, 1);
+});
+
+test('line submit accepts CR and CRLF; bare LF is Ctrl+J newline not submit', async () => {
+  const {
+    splitLineSubmit,
+    commitSlashGhost,
+    deleteWordBackward,
+    deleteWhitespaceBackward,
+    isMultilineBreakSeq,
+    isDeleteWordSeq,
+    ctrlArrowScrollDir,
+    ctrlArrowWordDir,
+    wordBoundaryLeft,
+    wordBoundaryRight,
+    isPlainArrowUp,
+    isPlainArrowDown,
+  } = await import('./tui.js');
   assert.deepEqual(splitLineSubmit('\r'), { line: '', rest: '' });
-  assert.deepEqual(splitLineSubmit('\n'), { line: '', rest: '' });
+  assert.equal(splitLineSubmit('\n'), null);
   assert.deepEqual(splitLineSubmit('\r\n'), { line: '', rest: '' });
   assert.deepEqual(splitLineSubmit('/help\r\n'), { line: '/help', rest: '' });
-  assert.deepEqual(splitLineSubmit('/help\n'), { line: '/help', rest: '' });
+  assert.equal(splitLineSubmit('/help\n'), null);
   assert.equal(splitLineSubmit('/help'), null);
   assert.deepEqual(splitLineSubmit('/help\r\nmore'), { line: '/help', rest: 'more' });
+  assert.equal(commitSlashGhost('/se', 'curity '), '/security ');
+  assert.equal(commitSlashGhost('/st', 'ream '), '/stream ');
+  assert.equal(commitSlashGhost('/se', ''), '/se');
+  assert.equal(commitSlashGhost('hello', 'world'), 'hello');
+  assert.equal(deleteWordBackward('src/utils/foo.ts'), 'src/utils/foo.');
+  assert.equal(deleteWordBackward('src/utils/foo.'), 'src/utils/foo');
+  assert.equal(deleteWordBackward('hello world'), 'hello ');
+  assert.equal(deleteWhitespaceBackward('hello world'), 'hello ');
+  assert.equal(deleteWhitespaceBackward('echo src/utils/foo.ts'), 'echo ');
+  assert.equal(deleteWhitespaceBackward('hello world '), 'hello ');
+  assert.equal(isMultilineBreakSeq('\x1b[13;5~'), true);
+  assert.equal(isMultilineBreakSeq('\x1b[13;2~'), true);
+  assert.equal(isMultilineBreakSeq('\x1b[27;5;13~'), true);
+  assert.equal(isMultilineBreakSeq('\x1b[27;2;13~'), true);
+  assert.equal(isMultilineBreakSeq('\x1b[13;2u'), true);
+  assert.equal(isMultilineBreakSeq('\x1b\r'), true);
+  assert.equal(isDeleteWordSeq('\x1b\x7f'), true);
+  assert.equal(isDeleteWordSeq('\x1b[127;5u'), true);
+  assert.equal(isPlainArrowUp('\x1b[A'), true);
+  assert.equal(isPlainArrowDown('\x1b[B'), true);
+  assert.equal(ctrlArrowScrollDir('\x1b[A'), 0);
+  assert.equal(ctrlArrowScrollDir('\x1b[1;5A'), 1);
+  assert.equal(ctrlArrowScrollDir('\x1b[1;5B'), -1);
+  assert.equal(ctrlArrowScrollDir('\x1b[5A'), 1);
+  assert.equal(ctrlArrowScrollDir('\x1b[5B'), -1);
+  assert.equal(ctrlArrowWordDir('\x1b[1;5D'), -1);
+  assert.equal(ctrlArrowWordDir('\x1b[1;5C'), 1);
+  assert.equal(ctrlArrowWordDir('\x1b[5D'), -1);
+  assert.equal(ctrlArrowWordDir('\x1b[5C'), 1);
+  assert.equal(ctrlArrowWordDir('\x1b[D'), 0);
+  assert.equal(wordBoundaryLeft('hello world', 11), 6);
+  assert.equal(wordBoundaryLeft('hello world', 6), 0);
+  assert.equal(wordBoundaryRight('hello world', 0), 6);
+  assert.equal(wordBoundaryRight('hello world', 6), 11);
+  assert.equal(wordBoundaryRight('src/utils/foo.ts', 0), 3);
 });
 
 test('mouse highlight and wheel sequences never leak into typed text', async () => {
@@ -307,7 +392,7 @@ test('whoami reports an env inference key even without a Cloud session', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /Inference: env \(…uvwx\)/);
   assert.match(r.stdout, /scalattice bracket/);
-  assert.match(r.stdout, /scalattice bracket provider key/);
+  assert.doesNotMatch(r.stdout, /Manage:/);
   assert.doesNotMatch(r.stdout, /slt_abcdefghijklmnopqrstuvwx/);
 });
 
@@ -328,11 +413,26 @@ test('whoami reports bracket.key when env is empty', () => {
   });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /Inference: bracket\.key \(…wxyz\)/);
-  assert.match(r.stdout, /scalattice bracket provider key/);
+  assert.doesNotMatch(r.stdout, /Manage:/);
   assert.doesNotMatch(r.stdout, /slt_filekeystoredherewxyz/);
 });
 
-test('scalattice bracket key shows the file and does not start the TUI', () => {
+test('bracket /whoami text omits Cloud session dump', async () => {
+  const { bracketWhoamiText } = await import('../commands/misc.js');
+  const text = bracketWhoamiText({
+    version: '0.3.0',
+    keySource: 'bracket.key',
+    lastFour: '9Tyj',
+    apiUrl: 'https://api.scalattice.cloud/v1',
+  });
+  assert.match(text, /CLI:  0\.3\.0/);
+  assert.match(text, /Inference: bracket\.key \(…9Tyj\)/);
+  assert.doesNotMatch(text, /Session:/);
+  assert.doesNotMatch(text, /Email:/);
+  assert.doesNotMatch(text, /Manage:/);
+});
+
+test('scalattice bracket api key shows the file and does not start the TUI', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slt-bkey-cli-'));
   fs.writeFileSync(path.join(dir, 'bracket.key'), 'slt_abcdefghijklmnopqrstuvwx\n', { mode: 0o600 });
   const env = {
@@ -344,7 +444,7 @@ test('scalattice bracket key shows the file and does not start the TUI', () => {
     SCALATTICE_API_KEY: '',
     OPENAI_API_KEY: '',
   };
-  const nested = spawnSync(process.execPath, [bin, 'bracket', 'provider', 'key'], {
+  const nested = spawnSync(process.execPath, [bin, 'bracket', 'api', 'key'], {
     encoding: 'utf8',
     env,
   });
@@ -358,7 +458,7 @@ test('scalattice bracket key shows the file and does not start the TUI', () => {
   assert.equal(shown.status, 0, shown.stderr);
   assert.match(shown.stdout, /Source:  bracket\.key/);
 
-  const full = spawnSync(process.execPath, [bin, 'bracket', 'provider', 'key', '--show'], {
+  const full = spawnSync(process.execPath, [bin, 'bracket', 'api', 'key', '--show'], {
     encoding: 'utf8',
     env,
   });
@@ -369,11 +469,18 @@ test('scalattice bracket key shows the file and does not start the TUI', () => {
   assert.equal(alias.status, 0, alias.stderr);
   assert.match(alias.stdout, /Source:  bracket\.key/);
 
-  const bad = spawnSync(process.execPath, [bin, 'bracket', 'provider', 'key', 'nope'], {
+  const viaProvider = spawnSync(process.execPath, [bin, 'bracket', 'provider', 'key'], {
+    encoding: 'utf8',
+    env,
+  });
+  assert.equal(viaProvider.status, 0, viaProvider.stderr);
+  assert.match(viaProvider.stdout, /Source:  bracket\.key/);
+
+  const bad = spawnSync(process.execPath, [bin, 'bracket', 'api', 'key', 'nope'], {
     encoding: 'utf8',
     env,
   });
   assert.notEqual(bad.status, 0);
-  assert.match(String(bad.stderr || bad.stdout), /Usage: scalattice bracket provider key/);
+  assert.match(String(bad.stderr || bad.stdout), /Usage: scalattice bracket api key/);
 });
 

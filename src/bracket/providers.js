@@ -3,6 +3,7 @@ import path from 'node:path';
 import { bracketKeyPath, configDir } from '../config.js';
 import { print } from '../io.js';
 import { looksLikeInferenceKey } from '../session.js';
+import { tableHeader } from './theme.js';
 
 export const SCALATTICE_PROVIDER_ID = 'scalattice';
 export const SCALATTICE_PROVIDER_NAME = 'Scalattice';
@@ -23,7 +24,7 @@ function lastFour(secret) {
 
 export function normalizeApiUrl(url) {
   let u = String(url || '').trim();
-  if (!u) throw new Error('API URL is required');
+  if (!u) throw new Error('API URL is required. Usage: /api add NAME URL');
   if (!/^https?:\/\//i.test(u)) u = `https://${u}`;
   u = u.replace(/\/+$/, '');
   if (!/\/v1$/i.test(u)) u += '/v1';
@@ -188,7 +189,7 @@ export function findProvider(ref) {
 
 export function requireProvider(ref) {
   const rec = findProvider(ref);
-  if (!rec) throw new Error(`No provider "${ref}". /provider to list.`);
+  if (!rec) throw new Error(`No endpoint "${ref}". /api to list.`);
   return rec;
 }
 
@@ -204,7 +205,7 @@ export function providerKey(rec, cfg = {}) {
 
 export function addProvider({ name, url, key = '', model = '' } = {}) {
   const label = String(name || '').trim();
-  if (!label) throw new Error('Usage: /provider add NAME URL');
+  if (!label) throw new Error('Usage: /api add NAME URL');
   const apiUrl = normalizeApiUrl(url);
   const secret = String(key || '').trim();
   if (secret && !looksLikeProviderSecret(secret)) {
@@ -311,26 +312,36 @@ export function formatProviderList(store = loadProviderStore(), { keyFor } = {})
       builtin: Boolean(p.builtin || isScalatticeProvider(p)),
     };
   });
-  const idW = Math.max(2, ...rows.map((r) => r.id.length));
-  const nameW = Math.max(4, ...rows.map((r) => r.name.length));
-  const lines = ['Providers  (* in use). Scalattice cannot be removed.', ''];
-  for (const r of rows) {
+  const keyCells = rows.map((r) => (r.lastFour ? `…${r.lastFour}` : '(no key)'));
+  const modelCells = rows.map((r) => r.model || '(no model)');
+  const extraCells = rows.map((r) => (r.builtin ? 'builtin' : r.url));
+  const idW = Math.max(2, 'id'.length, ...rows.map((r) => r.id.length));
+  const nameW = Math.max(4, 'name'.length, ...rows.map((r) => r.name.length));
+  const keyW = Math.max(3, 'key'.length, ...keyCells.map((s) => s.length));
+  const modelW = Math.max(5, 'model'.length, ...modelCells.map((s) => s.length));
+  const lines = ['API endpoints  (* in use). Scalattice cannot be removed.', ''];
+  lines.push(
+    ...tableHeader(
+      `  ${'id'.padEnd(idW)}  ${'name'.padEnd(nameW)}  ${'key'.padEnd(keyW)}  ${'model'.padEnd(modelW)}  url`
+    )
+  );
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i];
     const mark = r.active ? '*' : ' ';
-    const key = r.lastFour ? `…${r.lastFour}` : '(no key)';
-    const model = r.model || '(no model)';
-    const extra = r.builtin ? 'builtin' : r.url;
-    lines.push(`${mark} ${r.id.padEnd(idW)}  ${r.name.padEnd(nameW)}  ${key}  ${model}  ${extra}`);
+    lines.push(
+      `${mark} ${r.id.padEnd(idW)}  ${r.name.padEnd(nameW)}  ${keyCells[i].padEnd(keyW)}  ${modelCells[i].padEnd(modelW)}  ${extraCells[i]}`
+    );
   }
   lines.push('');
-  lines.push('Switch:  /provider use NAME');
-  lines.push('Add:     /provider add NAME URL');
-  lines.push('Key:     /provider key set SECRET   or   /provider key new');
+  lines.push('Switch:  /api use NAME');
+  lines.push('Add:     /api add NAME URL');
+  lines.push('Key:     /api key set SECRET   or   /api key new');
   return lines.join('\n');
 }
 
 export function formatProviderSwitch(rec) {
   const url = isScalatticeProvider(rec) ? DEFAULT_SCALATTICE_API_URL : rec.apiUrl;
-  return `Provider: ${rec.name} (${rec.id})\nAPI:      ${url}`;
+  return `Endpoint: ${rec.name} (${rec.id})\nAPI:      ${url}`;
 }
 
 export async function cmdBracketProvider(rest = [], flags = {}) {
@@ -347,7 +358,7 @@ export async function cmdBracketProvider(rest = [], flags = {}) {
       model: flags.model,
     });
     print(
-      `Added ${rec.name} (${rec.id})\nAPI:  ${rec.apiUrl}\nUse:  scalattice bracket provider use ${rec.id}\nKey:  scalattice bracket provider key set SECRET`
+      `Added ${rec.name} (${rec.id})\nAPI:  ${rec.apiUrl}\nUse:  scalattice bracket api use ${rec.id}\nKey:  scalattice bracket api key set SECRET`
     );
     return;
   }
@@ -376,15 +387,13 @@ export async function cmdBracketProvider(rest = [], flags = {}) {
         await cmdBracketKey(['set', ...inner], flags);
         return;
       }
-      throw new Error(
-        'Usage: scalattice bracket provider key [show|set|new|roll|revoke] [--show]'
-      );
+      throw new Error('Usage: scalattice bracket api key [show|set|new|roll|revoke] [--show]');
     }
     await cmdBracketKey(inner, flags);
     return;
   }
   throw new Error(
-    'Usage: scalattice bracket provider [list|add|use|remove|url|key]\n' +
+    'Usage: scalattice bracket api [list|add|use|remove|url|key]\n' +
       '  add NAME URL\n' +
       '  use NAME\n' +
       '  key [show|set|new|roll|revoke]\n' +

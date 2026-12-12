@@ -54,8 +54,8 @@ Bracket:
   scalattice bracket
   scalattice bracket "fix the failing tests"
   scalattice bracket --help
-  scalattice bracket provider [list|add|use|remove]
-  scalattice bracket provider key [show|set|new|roll|revoke] [--show]
+  scalattice bracket api [list|add|use|remove|key …]
+  scalattice bracket key [show|set|new|roll|revoke] [--show]
 
 Developers (inference API keys slt_…):
   scalattice developers keys list|create|roll|revoke
@@ -101,8 +101,8 @@ const SHELL_HELP = `Commands:
   logout
   credits
   bracket ["prompt"]
-  bracket provider [list|add|use|remove]
-  bracket provider key [show|set|new|roll|revoke]
+  bracket api [list|add|use|remove|key …]
+  bracket key [show|set|new|roll|revoke]
   developers keys list|create|roll|revoke
   account keys list|create|roll|revoke
   init
@@ -212,6 +212,12 @@ function parseArgs(argv) {
     else if (a === '--plan') flags.plan = true;
     else if (a === '--ask') flags.ask = true;
     else if (a === '--agent') flags.agent = true;
+    else if (a === '--sandbox') flags.sandbox = argv[++i];
+    else if (a === '--image' || a === '-i') {
+      const v = String(argv[++i] || '');
+      const list = v.split(',').map((s) => s.trim()).filter(Boolean);
+      flags.images = [...(flags.images || []), ...list];
+    }
     else if (a === '--no-update') flags.noUpdate = true;
     else if (a === '--check') flags.check = true;
     else if (a === '--url') flags.url = argv[++i];
@@ -421,7 +427,7 @@ async function dispatch(argv, { shell = false, rl } = {}) {
         await cmdBracketKey(rest, flags);
         break;
       }
-      if (sub === 'provider' || sub === 'providers') {
+      if (sub === 'api' || sub === 'provider' || sub === 'providers') {
         await cmdBracketProvider(rest, flags);
         break;
       }

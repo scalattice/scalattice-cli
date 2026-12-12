@@ -1,7 +1,22 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { configDir } from '../config.js';
+import { createDualDecoder, encodeNdjson } from '../mcp/stdioFrame.js';
+
+const PKG_VERSION = (() => {
+  try {
+    const pkgPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'package.json');
+    return JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version || '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+})();
+
+const CLIENT_INFO = { name: 'scalattice-bracket', version: PKG_VERSION };
+const PROTOCOL = '2024-11-05';
+const DEFAULT_TIMEOUT_MS = 20_000;
 
 function readJson(file) {
   try {
@@ -12,6 +27,28 @@ function readJson(file) {
   }
 }
 
+/** Normalize Claude-style map or Strix-style array into { id: spec }. */
+export function normalizeMcpServers(parsed) {
+  const servers = {};
+  if (!parsed) return servers;
+  if (Array.isArray(parsed)) {
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== 'object') continue;
+      const id = String(entry.name || entry.id || '').trim();
+      if (!id) continue;
+      servers[id] = entry;
+    }
+    return servers;
+  }
+  const map = parsed.mcpServers || parsed.servers || parsed;
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return servers;
+  for (const [id, spec] of Object.entries(map)) {
+    if (!spec || typeof spec !== 'object') continue;
+    servers[String(id)] = spec;
+  }
+  return servers;
+}
+
 /** Claude-style mcpServers map from user config and the workspace. */
 export function loadMcpConfig(cwd) {
   const files = [
@@ -20,26 +57,70 @@ export function loadMcpConfig(cwd) {
   ];
   const servers = {};
   for (const file of files) {
-    const parsed = readJson(file);
-    const map = parsed?.mcpServers || parsed?.servers || parsed;
-    if (!map || typeof map !== 'object') continue;
-    for (const [id, spec] of Object.entries(map)) {
-      if (!spec || typeof spec !== 'object') continue;
-      servers[String(id)] = spec;
-    }
+    Object.assign(servers, normalizeMcpServers(readJson(file)));
   }
   return servers;
 }
 
-function writeFrame(child, msg) {
-  const body = Buffer.from(JSON.stringify(msg), 'utf8');
-  child.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
-  child.stdin.write(body);
+export function inferTransport(spec) {
+  const t = String(spec?.transport || '').trim().toLowerCase();
+  if (t === 'stdio' || t === 'http' || t === 'sse') return t;
+  if (spec?.url || spec?.serverUrl) return t === 'sse' ? 'sse' : 'http';
+  if (spec?.command) return 'stdio';
+  return 'stdio';
 }
 
-function createSession(id, spec) {
+function authHeaders(spec) {
+  const headers = {};
+  if (spec?.headers && typeof spec.headers === 'object') {
+    for (const [k, v] of Object.entries(spec.headers)) {
+      if (v == null) continue;
+      headers[String(k)] = String(v);
+    }
+  }
+  const auth = spec?.auth;
+  if (auth && typeof auth === 'object') {
+    const kind = String(auth.kind || auth.type || '').toLowerCase();
+    const token = auth.token || auth.value || auth.apiKey;
+    if (token && (kind === 'bearer' || kind === 'token' || !kind)) {
+      headers.Authorization = `Bearer ${token}`;
+    } else if (token && kind === 'header' && auth.header) {
+      headers[String(auth.header)] = String(token);
+    }
+  }
+  return headers;
+}
+
+function allowTool(spec, toolName) {
+  const list = spec?.allowed_tools || spec?.allowedTools;
+  if (!Array.isArray(list) || !list.length) return true;
+  return list.map(String).includes(String(toolName));
+}
+
+function filterTools(spec, tools) {
+  return (tools || []).filter((t) => allowTool(spec, t.name));
+}
+
+function withTimeout(promise, ms, label) {
+  const limit = Math.max(1000, Number(ms) || DEFAULT_TIMEOUT_MS);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(label)), limit);
+    promise.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function createStdioSession(id, spec) {
   const command = String(spec.command || '').trim();
-  if (!command) throw new Error(`MCP ${id}: command is required`);
+  if (!command) throw new Error(`MCP ${id}: command is required for stdio`);
   const args = Array.isArray(spec.args) ? spec.args.map(String) : [];
   const env = { ...process.env, ...(spec.env || {}) };
   const child = spawn(command, args, {
@@ -47,73 +128,55 @@ function createSession(id, spec) {
     stdio: ['pipe', 'pipe', 'pipe'],
     shell: false,
   });
-  let buf = Buffer.alloc(0);
   const pending = new Map();
   let nextId = 1;
   let tools = [];
 
-  const onData = (chunk) => {
-    buf = Buffer.concat([buf, chunk]);
-    while (true) {
-      const headerEnd = buf.indexOf('\r\n\r\n');
-      if (headerEnd < 0) break;
-      const header = buf.slice(0, headerEnd).toString('utf8');
-      const match = /Content-Length:\s*(\d+)/i.exec(header);
-      if (!match) {
-        buf = buf.slice(headerEnd + 4);
-        continue;
-      }
-      const len = Number(match[1]);
-      const start = headerEnd + 4;
-      if (buf.length < start + len) break;
-      const body = buf.slice(start, start + len).toString('utf8');
-      buf = buf.slice(start + len);
-      let msg;
-      try {
-        msg = JSON.parse(body);
-      } catch {
-        continue;
-      }
-      if (msg.id == null) continue;
-      const wait = pending.get(msg.id);
-      if (!wait) continue;
-      pending.delete(msg.id);
-      if (msg.error) wait.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
-      else wait.resolve(msg.result);
-    }
-  };
-  child.stdout?.on('data', onData);
+  const decoder = createDualDecoder((msg) => {
+    if (msg?.id == null) return;
+    const wait = pending.get(msg.id);
+    if (!wait) return;
+    pending.delete(msg.id);
+    if (msg.error) wait.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+    else wait.resolve(msg.result);
+  });
+
+  child.stdout?.on('data', (chunk) => decoder.push(chunk));
   child.on('error', (err) => {
     for (const wait of pending.values()) wait.reject(err);
     pending.clear();
   });
 
+  function write(msg) {
+    child.stdin.write(encodeNdjson(msg));
+  }
+
   function request(method, params) {
     const rid = nextId;
     nextId += 1;
-    return new Promise((resolve, reject) => {
-      pending.set(rid, { resolve, reject });
-      writeFrame(child, { jsonrpc: '2.0', id: rid, method, params });
-      setTimeout(() => {
-        if (!pending.has(rid)) return;
-        pending.delete(rid);
-        reject(new Error(`MCP ${id} timeout: ${method}`));
-      }, 20_000);
-    });
+    return withTimeout(
+      new Promise((resolve, reject) => {
+        pending.set(rid, { resolve, reject });
+        write({ jsonrpc: '2.0', id: rid, method, params });
+      }),
+      spec.timeoutMs,
+      `MCP ${id} timeout: ${method}`
+    );
   }
 
   return {
     id,
+    transport: 'stdio',
     child,
     async start() {
       await request('initialize', {
-        protocolVersion: '2024-11-05',
+        protocolVersion: PROTOCOL,
         capabilities: {},
-        clientInfo: { name: 'scalattice-bracket', version: '0.3.0' },
+        clientInfo: CLIENT_INFO,
       });
-      writeFrame(child, { jsonrpc: '2.0', method: 'notifications/initialized' });
-      const listed = await request('tools/list', {});
-      tools = Array.isArray(listed?.tools) ? listed.tools : [];
+      write({ jsonrpc: '2.0', method: 'notifications/initialized' });
+      const listed = await listAllTools((cursor) => request('tools/list', cursor ? { cursor } : {}));
+      tools = filterTools(spec, listed);
       return tools;
     },
     list() {
@@ -130,6 +193,167 @@ function createSession(id, spec) {
       }
     },
   };
+}
+
+async function listAllTools(listOnce) {
+  const out = [];
+  let cursor;
+  for (let i = 0; i < 50; i += 1) {
+    const listed = await listOnce(cursor);
+    const batch = Array.isArray(listed?.tools) ? listed.tools : [];
+    out.push(...batch);
+    cursor = listed?.nextCursor;
+    if (!cursor) break;
+  }
+  return out;
+}
+
+function parseSseBlocks(text) {
+  const events = [];
+  const blocks = String(text || '').split(/\n\n+/);
+  for (const block of blocks) {
+    if (!block.trim()) continue;
+    let event = 'message';
+    const dataLines = [];
+    for (const line of block.split(/\n/)) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+    }
+    const data = dataLines.join('\n');
+    if (!data) continue;
+    events.push({ event, data });
+  }
+  return events;
+}
+
+function jsonRpcFromSseText(text) {
+  const events = parseSseBlocks(text);
+  for (const ev of events) {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg && (msg.result !== undefined || msg.error || msg.method)) return msg;
+    } catch {
+      /* continue */
+    }
+  }
+  try {
+    return JSON.parse(String(text || '').trim());
+  } catch {
+    return null;
+  }
+}
+
+function createHttpSession(id, spec, { sse = false } = {}) {
+  const baseUrl = String(spec.url || spec.serverUrl || '').trim();
+  if (!baseUrl) throw new Error(`MCP ${id}: url is required for ${sse ? 'sse' : 'http'}`);
+  const headers = {
+    Accept: 'application/json, text/event-stream',
+    'Content-Type': 'application/json',
+    ...authHeaders(spec),
+  };
+  let sessionId = '';
+  let nextId = 1;
+  let tools = [];
+  let messageUrl = baseUrl;
+
+  async function postRpc(body, { notification = false } = {}) {
+    const reqHeaders = { ...headers };
+    if (sessionId) reqHeaders['Mcp-Session-Id'] = sessionId;
+    const res = await fetch(messageUrl, {
+      method: 'POST',
+      headers: reqHeaders,
+      body: JSON.stringify(body),
+    });
+    const sid = res.headers.get('mcp-session-id') || res.headers.get('Mcp-Session-Id');
+    if (sid) sessionId = sid;
+    if (notification) {
+      if (!res.ok && res.status !== 202) {
+        const t = await res.text().catch(() => '');
+        throw new Error(`MCP ${id} notify failed: HTTP ${res.status} ${t.slice(0, 200)}`);
+      }
+      return null;
+    }
+    const ctype = String(res.headers.get('content-type') || '');
+    const text = await res.text();
+    if (!res.ok) throw new Error(`MCP ${id}: HTTP ${res.status} ${text.slice(0, 200)}`);
+    let msg = null;
+    if (ctype.includes('text/event-stream') || text.includes('event:') || text.includes('data:')) {
+      msg = jsonRpcFromSseText(text);
+    } else {
+      try {
+        msg = JSON.parse(text);
+      } catch {
+        msg = jsonRpcFromSseText(text);
+      }
+    }
+    if (!msg) throw new Error(`MCP ${id}: empty or unparseable response`);
+    if (msg.error) throw new Error(msg.error.message || JSON.stringify(msg.error));
+    return msg.result;
+  }
+
+  async function request(method, params) {
+    const rid = nextId;
+    nextId += 1;
+    return withTimeout(
+      postRpc({ jsonrpc: '2.0', id: rid, method, params }),
+      spec.timeoutMs,
+      `MCP ${id} timeout: ${method}`
+    );
+  }
+
+  return {
+    id,
+    transport: sse ? 'sse' : 'http',
+    async start() {
+      if (sse) {
+        // Legacy SSE: GET establish + POST to message endpoint advertised by server.
+        // Many servers accept JSON-RPC POSTs on the same base URL; try initialize there.
+        const initUrl = baseUrl.replace(/\/$/, '');
+        messageUrl = /\/sse$/i.test(initUrl) ? initUrl.replace(/\/sse$/i, '/message') : initUrl;
+        try {
+          await request('initialize', {
+            protocolVersion: PROTOCOL,
+            capabilities: {},
+            clientInfo: CLIENT_INFO,
+          });
+        } catch {
+          messageUrl = initUrl;
+          await request('initialize', {
+            protocolVersion: PROTOCOL,
+            capabilities: {},
+            clientInfo: CLIENT_INFO,
+          });
+        }
+      } else {
+        messageUrl = baseUrl;
+        await request('initialize', {
+          protocolVersion: PROTOCOL,
+          capabilities: {},
+          clientInfo: CLIENT_INFO,
+        });
+      }
+      await postRpc({ jsonrpc: '2.0', method: 'notifications/initialized' }, { notification: true }).catch(() => {});
+      const listed = await listAllTools((cursor) => request('tools/list', cursor ? { cursor } : {}));
+      tools = filterTools(spec, listed);
+      return tools;
+    },
+    list() {
+      return tools;
+    },
+    async call(name, args) {
+      return request('tools/call', { name, arguments: args || {} });
+    },
+    stop() {
+      sessionId = '';
+    },
+  };
+}
+
+function createSession(id, spec) {
+  const transport = inferTransport(spec);
+  if (transport === 'http') return createHttpSession(id, spec, { sse: false });
+  if (transport === 'sse') return createHttpSession(id, spec, { sse: true });
+  return createStdioSession(id, spec);
 }
 
 function sanitizeId(s) {
@@ -231,13 +455,14 @@ export function createMcpPool({ cwd } = {}) {
     describe() {
       const ids = Object.keys(specs);
       if (!ids.length) {
-        return 'No MCP servers. Add ~/.config/scalattice/mcp.json or .scalattice/mcp.json (Claude mcpServers shape). This is a client: Bracket calls other servers. `scalattice mcp` is the opposite (Scalattice as a server).';
+        return 'No MCP servers. Add ~/.config/scalattice/mcp.json or .scalattice/mcp.json (stdio command or remote url).';
       }
       return ids
         .map((id) => {
           const session = sessions.get(id);
           const n = session?.list?.().length || 0;
-          return `${id}  ${n} tool${n === 1 ? '' : 's'}${session ? '' : '  (not started)'}`;
+          const transport = inferTransport(specs[id]);
+          return `${id}  ${transport}  ${n} tool${n === 1 ? '' : 's'}${session ? '' : '  (not started)'}`;
         })
         .join('\n');
     },

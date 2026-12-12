@@ -18,9 +18,28 @@ export const IGNORE_DIRS = new Set([
   'vendor',
 ]);
 
+function realOrResolve(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
 export function resolveWorkspacePath(cwd, rel = '.', { allowOutside = false } = {}) {
-  const root = path.resolve(cwd);
-  const abs = path.resolve(root, String(rel || '.'));
+  const root = realOrResolve(cwd);
+  const absResolved = path.resolve(root, String(rel || '.'));
+  // Resolve existing path (follows symlinks); for new files, resolve the parent.
+  let abs = absResolved;
+  try {
+    abs = fs.realpathSync(absResolved);
+  } catch {
+    try {
+      abs = path.join(fs.realpathSync(path.dirname(absResolved)), path.basename(absResolved));
+    } catch {
+      abs = absResolved;
+    }
+  }
   const relToRoot = path.relative(root, abs);
   const outside = relToRoot.startsWith('..') || path.isAbsolute(relToRoot);
   if (outside && !allowOutside) {

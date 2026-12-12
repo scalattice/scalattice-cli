@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { collectImagePaths, userContentWithImages } from './images.js';
+import { buildUserContent, collectImagePaths, contentHasImages } from './images.js';
 import { loadProjectMemory } from './memory.js';
 import { looksBinary, resolveWorkspacePath, walkFiles } from './paths.js';
 import { buildSystemPrompt } from './prompt.js';
@@ -14,6 +14,7 @@ import {
 } from './router.js';
 import { formatSkills, loadSkills, pickSkills, skillsCatalog } from './skills.js';
 import { TOOL_DEFS } from './tools.js';
+import { createWorkspaceIndex } from './workspaceIndex.js';
 
 const MAX_FILE = 2500;
 const MAX_FILES_CHARS = 7000;
@@ -67,7 +68,8 @@ export async function prepareBracketTurn({
   const allTools = [...TOOL_DEFS, ...(extraTools || [])];
   const last = messages?.[messages.length - 1];
   const userText = lastUserText(last?.content);
-  const hasImages = collectImagePaths(userText, cwd).length > 0;
+  const hasImages =
+    contentHasImages(last?.content) || collectImagePaths(userText, cwd).length > 0;
   const memory = loadProjectMemory(cwd);
   const skills = loadSkills(cwd);
   const modePinned = settings?.modePinned === true;
@@ -122,11 +124,38 @@ export async function prepareBracketTurn({
   const extras = [];
   const picked = pickSkills(skills, route.skills);
   if (picked.length) extras.push(formatSkills(picked));
-  const snippets = readSnippets(cwd, route.files);
+  let fileRels = route.files || [];
+  if (!fileRels.length && last?.role === 'user') {
+    try {
+      const idx = createWorkspaceIndex(cwd);
+      const snip = idx.snippet({ limit: 24, query: userText.slice(0, 80) });
+      if (snip) extras.push(`# Workspace index (paths)\n${snip}`);
+    } catch {
+      /* optional */
+    }
+  }
+  const snippets = readSnippets(cwd, fileRels);
   if (snippets) extras.push(`# Relevant files\n${snippets}`);
   let nextUser = userText;
   if (extras.length) nextUser = `${userText}\n\n${extras.join('\n\n')}`;
-  const content = last?.role === 'user' ? userContentWithImages(nextUser, cwd) : last?.content;
+  const content =
+    last?.role === 'user'
+      ? buildUserContent(nextUser, {
+          cwd,
+          // Re-attach any image_url parts already on the user message (clipboard paste).
+          attachments: Array.isArray(last.content)
+            ? last.content
+                .filter((p) => p?.type === 'image_url')
+                .map((p) => {
+                  const url = String(p.image_url?.url || '');
+                  const m = /^data:([^;]+);base64,(.+)$/s.exec(url);
+                  if (!m) return null;
+                  return { mime: m[1], bytes: Buffer.from(m[2], 'base64') };
+                })
+                .filter(Boolean)
+            : [],
+        })
+      : last?.content;
 
   const sys = buildSystemPrompt({
     cwd,
