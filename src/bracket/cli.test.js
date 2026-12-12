@@ -18,6 +18,7 @@ function run(args) {
 test('scalattice --help still documents login and mcp', () => {
   const r = run(['--help']);
   assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /scalattice-cli is the same command/);
   assert.match(r.stdout, /scalattice login/);
   assert.match(r.stdout, /scalattice mcp/);
   assert.match(r.stdout, /scalattice update/);

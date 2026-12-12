@@ -215,6 +215,7 @@ test('rewritePortableWrappers is a no-op for a system Node on unix', () => {
     assert.equal(rewritePortableWrappers(dir, { execPath, platform: 'linux' }), false);
     assert.equal(rewritePortableWrappers(dir, { execPath, platform: 'darwin' }), false);
     assert.equal(fs.existsSync(path.join(dir, 'bin', 'scalattice')), false);
+    assert.equal(fs.existsSync(path.join(dir, 'bin', 'scalattice-cli')), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -237,6 +238,7 @@ test('rewritePortableWrappers writes a unix shim for the private runtime', () =>
     assert.match(sh, /#!/);
     assert.match(sh, /scalattice\.js/);
     assert.match(sh, /runtime\/node\/bin/);
+    assert.equal(fs.readFileSync(path.join(prefix, 'bin', 'scalattice-cli'), 'utf8'), sh);
     fs.writeFileSync(cli, 'export const ok = 1;\n');
     fs.mkdirSync(path.join(prefix, 'bin'), { recursive: true });
     fs.rmSync(path.join(prefix, 'bin', 'scalattice'));
@@ -267,6 +269,8 @@ test('rewritePortableWrappers restores Windows shims for the private runtime', (
     assert.match(cmd, /scalattice\.js/);
     const sh = fs.readFileSync(path.join(dir, 'scalattice'), 'utf8');
     assert.match(sh, /#!/);
+    assert.equal(fs.readFileSync(path.join(dir, 'scalattice-cli.cmd'), 'utf8'), cmd);
+    assert.equal(fs.readFileSync(path.join(dir, 'scalattice-cli'), 'utf8'), sh);
     assert.equal(
       rewritePortableWrappers(dir, { execPath: path.join(dir, 'elsewhere', 'node'), platform: 'win32' }),
       false

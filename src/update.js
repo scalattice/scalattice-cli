@@ -162,24 +162,20 @@ export function rewritePortableWrappers(
   const node = path.resolve(execPath);
   const cliAbs = path.resolve(cli);
   const nodeHome = path.dirname(node);
+  const sh = `#!/bin/sh\nexport PATH="${posixPath(nodeHome)}:$PATH"\nexec "${posixPath(node)}" "${posixPath(cliAbs)}" "$@"\n`;
   if (platform === 'win32') {
-    writeReplacing(
-      path.join(prefix, 'scalattice.cmd'),
-      `@echo off\r\nsetlocal\r\nset "PATH=${path.resolve(nodeHome)};%PATH%"\r\n"${node}" "${cliAbs}" %*\r\n`
-    );
-    writeReplacing(
-      path.join(prefix, 'scalattice'),
-      `#!/bin/sh\nexport PATH="${posixPath(nodeHome)}:$PATH"\nexec "${posixPath(node)}" "${posixPath(cliAbs)}" "$@"\n`
-    );
+    const cmd = `@echo off\r\nsetlocal\r\nset "PATH=${path.resolve(nodeHome)};%PATH%"\r\n"${node}" "${cliAbs}" %*\r\n`;
+    for (const name of ['scalattice', 'scalattice-cli']) {
+      writeReplacing(path.join(prefix, `${name}.cmd`), cmd);
+      writeReplacing(path.join(prefix, name), sh);
+    }
     return true;
   }
   const binDir = path.join(prefix, 'bin');
   fs.mkdirSync(binDir, { recursive: true });
-  writeReplacing(
-    path.join(binDir, 'scalattice'),
-    `#!/bin/sh\nexport PATH="${posixPath(nodeHome)}:$PATH"\nexec "${posixPath(node)}" "${posixPath(cliAbs)}" "$@"\n`,
-    { mode: 0o755 }
-  );
+  for (const name of ['scalattice', 'scalattice-cli']) {
+    writeReplacing(path.join(binDir, name), sh, { mode: 0o755 });
+  }
   return true;
 }
 

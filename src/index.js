@@ -41,6 +41,7 @@ API keys or management keys. For the OpenAI SDK or MCP, export them yourself.
 
 Usage:
   scalattice
+  scalattice-cli is the same command
   scalattice login [--email you@example.com]
   scalattice logout
   scalattice init

@@ -4,7 +4,8 @@
   "description": "Scalattice CLI - session login, credits, fleet, Bracket coding harness, MCP.",
   "type": "module",
   "bin": {
-    "scalattice": "./bin/scalattice.js"
+    "scalattice": "bin/scalattice.js",
+    "scalattice-cli": "bin/scalattice.js"
   },
   "engines": {
     "node": ">=18"
