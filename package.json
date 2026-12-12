@@ -18,8 +18,8 @@
   ],
   "scripts": {
     "start": "node ./bin/scalattice.js",
-    "test": "node --test src",
-    "prepublishOnly": "node ./bin/scalattice.js --help >/dev/null && node --test src"
+    "test": "node --test",
+    "prepublishOnly": "node ./bin/scalattice.js --help >/dev/null && node --test"
   },
   "license": "MIT",
   "author": "Scalattice",
