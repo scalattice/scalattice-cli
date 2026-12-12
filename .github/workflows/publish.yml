@@ -36,7 +36,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
-          registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
       - name: Use npm that supports trusted publishing
@@ -78,10 +77,20 @@ jobs:
         run: node ./bin/scalattice.js --help >/dev/null
 
       - name: Unit tests
-        run: node --test src
+        run: npm test
 
       - name: Publish
-        run: npm publish --access public
+        run: |
+          set -euo pipefail
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            echo "OIDC token request environment is missing"
+            exit 1
+          fi
+          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "NODE_AUTH_TOKEN is set; refusing token auth so trusted publishing can use OIDC"
+            exit 1
+          fi
+          npm publish --access public
 
       - name: Commit version bump
         if: github.ref_name == 'production'
